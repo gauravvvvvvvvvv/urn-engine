@@ -121,6 +121,9 @@ impl RequestPolicy {
 #[derive(Default)]
 pub struct EngineConfig {
     pub policy: RequestPolicy,
+    /// Experimental independent surface budget. None keeps the existing one-auxiliary limit.
+    /// Each auxiliary is a distinct painter, not a security isolation boundary.
+    pub independent_surface_limit: Option<usize>,
     /// Trusted embedder consent, isolated synthetic debugging only; never enable for a persistent profile.
     #[cfg(feature = "local-debugger")]
     pub local_debugger_confirmed: bool,
