@@ -450,6 +450,18 @@ impl Session for ServoSession {
         Ok(())
     }
 
+    #[cfg(feature = "owned-download")]
+    fn start_direct_attachment(&mut self, url: &Url, limit: u64, confirmed: bool)
+        -> Result<servo_net::urn_original_stream::OwnedDownload, EngineError>
+    {
+        if !confirmed || !matches!(url.scheme(), "http" | "https") ||
+            !self.policy.allows_url(url) || url.fragment().is_some() {
+            return Err(EngineError::NavigationDenied);
+        }
+        self.servo.network_manager().urn_start_direct_attachment(url.clone(), limit, confirmed)
+            .map_err(EngineError::BackendFailed)
+    }
+
     fn clear_http_cache(&mut self) -> Result<(), EngineError> {
         self.servo.network_manager().clear_cache();
         Ok(())
