@@ -14,9 +14,9 @@
 | Broker policy | engineering/renderer-broker-policy | Bounded authorization ledger and regression tests; not wired to OS handle duplication |
 | Native browser | urn: engineering/native-browser | Native host port, tabs, URL session, bookmarks/history, file-sink primitive, tests; no new Windows compile |
 | Profile browser | urn: engineering/profile-controls | Experimental site profile and page zoom wiring, requires profile engine ancestry/override |
-| Release audit | engineering/release-audit | 626-item tracker and inventory generator; two synthetic Python tests passed in Linux (blob f101ad9ebc476b21866c0f2c8a5dd2d8479910ea) |
+| Release audit | engineering/release-audit | 633-item tracker and inventory generator; two synthetic Python tests passed in Linux (blob f101ad9ebc476b21866c0f2c8a5dd2d8479910ea) |
 
-The [capability tracker](../architecture/capability-tracker.csv) preserves 167 historical entries and now adds 459 detailed targets. Component-level references are not assertions of implementation or complete file-level source review. The new acceptance status cells distinguish unassessed, implemented, test-written, previously verified and actually executed synthetic tests. No individual added target is credited as Windows-verified.
+The [capability tracker](../architecture/capability-tracker.csv) preserves 167 historical entries and now adds 466 detailed targets. Component-level references are not assertions of implementation or complete file-level source review. The new acceptance status cells distinguish unassessed, implemented, test-written, previously verified and actually executed synthetic tests. No individual added target is credited as Windows-verified.
 
 ## Required Muse / Windows execution sequence
 
@@ -225,3 +225,92 @@ python scripts/compare-wpt.py --baseline "<baseline wptreport.json>" --candidate
 ```
 
 Two synthetic tests passed locally; Git blob 93b6c759b85f074bea98018ed8e852e735572266 matches the tested file. Total for this follow-up batch: nine Python tests passed and one Node JavaScript syntax check passed; no new Windows, URN or WPT browser run. Use a common pinned WPT revision, explicit selection and matched environment; the comparator does not launch WPT or measure flaky results, and unchanged failures are still failures for release acceptance.
+
+
+## Further engineering batch — December 10, 2026
+
+The existing Muse baseline run was not interrupted. New source branches deliberately avoid modifying main or the earlier acceptance branches. The new split and diagnostics branches are stacked; the signed update verifier and endurance runner remain independent. No current Windows execution evidence has been received.
+
+| Workstream | Implemented | Compiled / tested | Windows-verified | Release-ready |
+|---|---|---|---|---|
+| [Auxiliary rendering surfaces](https://github.com/gauravvvvvvvvvv/urn-engine/tree/engineering/auxiliary-surfaces) | Separate Servo rendering contexts, ownership, visibility, presentation and focus | Rust acceptance written; not compiled or executed | No | No |
+| [Split pane](https://github.com/gauravvvvvvvvvv/urn/tree/engineering/split-pane) | Native second child, own address, independent input/IME and resize | Geometry test and native smoke written; not compiled or executed | No | No |
+| [Request diagnostics](https://github.com/gauravvvvvvvvvv/urn-engine/tree/engineering/request-diagnostics) | Opt-in origin-only request metadata; pinned Servo cache/cookie/Web Storage management | Redaction and loopback storage tests written; not compiled or executed | No | No |
+| [Settings/temporary process](https://github.com/gauravvvvvvvvvv/urn/tree/engineering/settings-diagnostics) | Native settings panel, destructive-action confirmation, bounded request transcript, separate temporary host | Native smoke and isolation checks written; not executed | No | No |
+| [Signed update verification](https://github.com/gauravvvvvvvvvv/urn/blob/engineering/signed-update-verification/scripts/verify-update.py) | Offline Ed25519 manifest verification, pinned SPKI fingerprint, size/hash, channel/platform and supplied sequence check | Three synthetic cryptographic tests actually passed in Linux; OpenSSL 3.5.5 | No | No |
+| [Endurance runner](scripts/run-endurance.py) | Foreground DOM/render heartbeat, per-process CPU/private/RSS telemetry, graceful close and observed child cleanup | Two synthetic protocol/accounting tests actually passed in Linux | No real browser soak | No |
+
+Exact tested Git blobs:
+- verify-update.py: 26bb352510d1772925f752918ec60c6164501c45 — 3/3 synthetic tests passed, using ephemeral test keys only; keys were not committed.
+- run-endurance.py: a7543c196e6629e08d9f37fb68bc41b443baa7cf — 2/2 synthetic tests passed.
+
+No Rust compiler or Windows runtime was available in this environment. The Python tests are not browser behavior evidence. No new real-site, rendering, sandbox, WPT, multimedia or performance result is claimed.
+
+### New acceptance commands (after the existing Muse run)
+
+Preserve local modifications and previously applied IPC overrides. Use a reviewed integration branch/worktree rather than replacing or resetting the active working directory. The stacked engine branches descend from the native-preview baseline; the profile-indexeddb, optional media and broker branches are separate and have not been merged. Do not lose their local fixes when integrating.
+
+For the engine diagnostics branch (which includes auxiliary surfaces):
+
+```powershell
+. ./scripts/enter-windows-dev.ps1
+$env:CARGO_BUILD_JOBS = "1"
+cargo fmt --all
+cargo xtask test --features "servo-multiprocess,brave-content-blocking" --test offscreen -- --nocapture
+```
+
+Expected additional markers are URN_AUXILIARY_SURFACES=PASS (distinct live views at 320x240 and 180x120, separate colors, hide and destruction) and URN_REQUEST_DIAGNOSTICS_AND_WEB_STORAGE_CLEAR=PASS (real resource observation, disabled recording, synthetic cookie/localStorage/sessionStorage deletion). The test intentionally requires actual pixels, not two static snapshots fabricated by the host. A context creation failure or mismatch is a failing acceptance, not a completed split implementation.
+
+For the settings-diagnostics browser (which includes split-pane and workspace-tabs):
+
+```powershell
+. ../urn-engine/scripts/enter-windows-dev.ps1
+$env:CARGO_BUILD_JOBS = "1"
+python scripts/build-preview.py --test
+python scripts/verify-native-browser.py --exe "<exact staged urn-browser.exe>"
+```
+
+The engine checkout must contain the browser engine.lock minimum revision and the new engine tests. Additional expected native smoke names:
+- native_split_independent_navigation_and_close
+- native_settings_request_diagnostics
+- native_temporary_host_does_not_restore_or_write_normal_browser_state
+
+The native fixture verifies secondary requests and primary identity, not GPU pixels; the engine offscreen test verifies independent pixel contexts. Windows native dual-ANGLE-surface presentation, physical focus/keyboard/mouse/IME, accessibility, repeated split open/close and multi-monitor DPI require separate actual acceptance. The right pane is a companion view, not part of the tab/workspace session; no tab transfer, adjustable divider, or independent full toolbar. The native UI remains development chrome.
+
+The settings panel explicitly confirms clearing the HTTP cache or known-site cookies/local/session Web Storage. Pinned source: [Servo network manager](https://github.com/servo/servo/blob/4e136d8ef31b7c4748fbfac606ca463f3efd7537/components/servo/network_manager.rs), [site data manager](https://github.com/servo/servo/blob/4e136d8ef31b7c4748fbfac606ca463f3efd7537/components/servo/site_data_manager.rs), [web resource request](https://github.com/servo/servo/blob/4e136d8ef31b7c4748fbfac606ca463f3efd7537/components/shared/embedder/lib.rs). Clearing is requested, not claimed complete; IndexedDB, Cache API, HSTS, auth cache, disk backups and secure erasure are not covered. Request metadata contains origin and method/redirect/main-frame/host-policy flags only. It does not report response status, bytes, actual network timings or all requests, and must not be treated as a full network inspector. Closing the console disables observation and clears transcripts.
+
+Temporary window starts a separate host with no normal session/library files and no history recording. Its engine branch currently uses temporary storage only; it is not merged with the persistent profile engine. It is not a complete private browsing implementation, site isolation, anonymity or a sandbox. Test only synthetic data. Private profile disposal, OS traces, crash cleanup and persistent-profile branch integration remain unresolved.
+
+### Endurance evidence
+
+On Windows x64 in a foreground controlled environment with a reviewed psutil installation, run:
+
+```powershell
+python scripts/run-endurance.py --self-test
+python -c "import psutil; print(psutil.__version__)"
+python scripts/run-endurance.py --exe "<exact baseline staged exe>" --seconds 1800 --interval 5 --max-gap 15 --mode multi --output "<new baseline-soak.json>"
+python scripts/run-endurance.py --exe "<exact candidate staged exe>" --seconds 1800 --interval 5 --max-gap 15 --mode multi --output "<new candidate-soak.json>"
+```
+
+Keep machine, power state, viewport, actual selected process mode and foreground condition matched. The loopback page rebuilds 256 DOM nodes, crosses two animation frames, and sends a checked sequential heartbeat. The runner records cumulative CPU times, private bytes when available, and per-process RSS (summed RSS is not unique memory). A successful run requires continuing heartbeats, graceful exit and no surviving observed descendants. Sampling may miss short-lived processes; process count does not certify renderer isolation. Missing private bytes remain null. No measured resource or battery optimization is claimed. Repeat matched runs and separately measure GPU/battery, idle and background tab behavior.
+
+### Signed update preparation
+
+On a trusted local machine with OpenSSL 3:
+
+```powershell
+python scripts/verify-update.py --self-test
+python scripts/verify-update.py --manifest "<canonical signed JSON>" --signature "<64-byte detached signature>" --key "<approved publisher public PEM>" --key-sha256 "<independently trusted SPKI SHA-256>" --installed-sequence <trusted-installed-sequence> --channel preview --package "<exact candidate ZIP>" --output "<new verification.json>"
+```
+
+The verifier accepts a canonical JSON manifest with format, channel, platform, sequence, version, filename, size and sha256. It checks an independently supplied Ed25519 public-key fingerprint, the actual signature and exact package content, rejects rollback relative to the trusted supplied sequence, and does not install anything. The key fingerprint and sequence must come from protected trusted configuration, not the downloaded manifest. An isolated verifier is not a complete updater; trusted persistent anti-rollback state, expiry/freeze protection, key rotation/revocation, OS package trust, atomic install/rollback, TOCTOU-safe handoff, installer/uninstaller UX, publishing pipeline and distribution approval are still required. No production certificate/key, signature or publication was made.
+
+### Remaining priorities and no-go
+
+- Phase 1: No actual OS handle broker or restricted renderer launch was added in this batch. The earlier routed policy is not transport authentication. Real crash isolation, bootstrap timeout recovery, resource lease cleanup, authenticated attachment ownership, OS token/ACL sandbox and same-site/cross-site process boundaries remain open.
+- Phase 2: CSS mask compositor implementation, broader WPT execution, codecs, actual multimedia/WebRTC/GPU compatibility remain unresolved. No masking patch is claimed. Prior fixture and WPT comparison tooling remain available.
+- Phase 3: Limited clear-data controls and a separate temporary host are implemented at source level, not complete private profiles or site isolation. Persistent IndexedDB verification is still pending. Servo's pinned WebResourceLoad interception is a pre-response replacement API; InterceptedWebResourceLoad sends an alternate body into Servo, not the original response out of it. Do not miswire it as a download callback or re-fetch authenticated downloads with a separate client. Real response-stream integration, consent/destination selection, cancellation, Mark-of-the-Web/quarantine and operational downloads are still unfinished.
+- Phase 4: Split surface and settings/diagnostics implementations require compile and Windows acceptance. Full custom chrome, tab transfer and resizable divider, secure autofill bridge, password UI, DOM and full network/JS inspectors, complete preferences and accessible controls remain open. The earlier vault stays test-only.
+- Phase 5: New endurance and signature-verification tools passed synthetic tests only. Real matched resource/performance runs, battery optimization, production installer, signed update deployment, publication and full license/advisory review remain open.
+
+**NO-GO remains the release decision.** The 633-row tracker records evidence level, not percentage completion. No untrusted browsing or production publication approval is implied.
