@@ -628,3 +628,52 @@ Repeat with the matched candidate binary, verify each evidence.json and usable_f
 Native debugger frontend, breakpoints and actual pause/resume/step verification; trusted document-bound autofill; original attachment takeover; actual CSS mask display-list/WebRender integration; origin-aware OS-enforced site-process isolation; live WebView reassignment and tab dragging; real WPT results; production installer and publication remain unfinished. Existing release signing work was not changed in this batch.
 
 **Release decision: NO-GO.** 655 tracked acceptance targets, not a completion percentage. Five Python tests passed in this batch. New Rust source is uncompiled and Windows runtime verification remains absent.
+
+
+## Live active-tab pane swapping and install-root hardening — December 10, 2026
+
+No new Muse Windows acceptance output was received in this batch. Existing acceptance work remains independent. Main was not changed.
+
+| Workstream | Source implementation | Compilation and test execution | Windows verified / release-ready |
+|---|---|---|---|
+| [Live pane swap](https://github.com/gauravvvvvvvvvv/urn/tree/engineering/live-pane-swap) | Native Swap sides command and active-tab drag exchange existing native child placements and resize each bound view without destroying the WebView or recreating its painter | Rust geometry test and native HWND/no-refetch acceptance written; not compiled or executed | No / No |
+| [Install ancestry preflight](https://github.com/gauravvvvvvvvvv/urn/blob/engineering/signed-update-verification/scripts/install-preview.py) | Check every existing directory component for symlink/reparse aliases and reject parent traversal before resolution; signed installer checks the same path before reserving sequence | 5 direct installer tests and 5 signed installer tests executed and passed locally in Linux | No / No |
+| [Strict rollback state](https://github.com/gauravvvvvvvvvv/urn/blob/engineering/signed-update-verification/scripts/install-signed-preview.py) | Reject nonregular or reparse state, duplicate JSON fields, noncanonical encoding and wrong channel; fail closed rather than resetting corrupt state | Included in the 5 signed integration tests above, including new corrupt-state rejection | No / No |
+
+Exact tested files were compared to their committed Git blobs:
+- scripts/install-preview.py: b92dead90a14405bfe301f0e58c75bfae61432f4 — 5 tests passed.
+- scripts/install-signed-preview.py: 52cfe4d6c92bf57dacfb5f0becb16eadbaf6bbd2 — 5 tests passed.
+
+Three new regression cases were added; ten tests executed in total (not ten newly authored cases). The tests use synthetic preview packages and temporary Ed25519 keys. No production keys were generated. The filesystem check is a preflight, not an OS-enforced boundary against a hostile local process changing directories concurrently. Windows junction, ACL, crash durability and filesystem behavior remain unverified.
+
+### Live pane movement scope
+
+In the pinned Servo revision, WebView identity embeds its painter ID. Arbitrary reassignment of an existing WebView to a different painter is not implemented by a public WebView setter. The native URN shell already has independently owned child windows and rendering surfaces. This branch exchanges their physical placement rather than changing painter identity. It keeps normal tab membership, active selection, the secondary view's identity and role-specific address/input routing. The split percentage always describes the physical left side. The visible tab can be dragged onto the other live pane, or the Swap sides button can perform the same exchange. Inactive tabs are not silently loaded or transferred. The ordinary button continues to own capture and click handling. The host checks the stable active tab command and workspace before applying a drop. This is not arbitrary tab reparenting, a background-tab move, or a new graphics-context migration API.
+
+Use a separate compatible browser worktree at engineering/live-pane-swap and the previously reviewed response-metadata engine/override combination. Preserve all existing local patches.
+
+```powershell
+. ../urn-engine/scripts/enter-windows-dev.ps1
+$env:CARGO_BUILD_JOBS = "1"
+python scripts/build-preview.py --persistent-profile --response-metadata --test
+python scripts/verify-native-browser.py --exe "<exact staged urn-browser.exe>"
+```
+
+New automated gate: native_live_pane_swap_without_refetch. The acceptance script sets 40/60 physical pane widths, records both visible child HWNDs and screen rectangles, invokes Swap sides, verifies the same HWNDs exchange positions and sizes, verifies unchanged role-bound addresses and tab membership, swaps back, and checks no new document requests in the bounded observation window. The native command gate is not proof of actual physical mouse input or all state retention.
+
+Manual acceptance: navigate two distinct trusted loopback documents, enter unsaved text and set scroll position in each, drag the active tab's strip button onto the opposite rendered pane, verify both pages retain text/scroll/history and respond to pointer and keyboard input, repeat in the reverse direction, cancel capture, close and reopen split, test asymmetric widths at 100% and 150% DPI, and confirm inactive-tab drag does not change the active selection or replace a pane. Test IME focus and crash recovery separately. Until these gates execute, do not count active drag or full live state retention as Windows-verified.
+
+Signed preview regression commands (in the signed-update-verification checkout):
+
+```powershell
+python scripts/install-preview.py --self-test
+python scripts/install-signed-preview.py --self-test
+```
+
+Expected: 5 direct and 5 signed integration tests. Test real NTFS junction ancestry and protected state with a dedicated synthetic install root. Existing sequence files written by the canonical reservation implementation remain compatible. A corrupt or noncanonical state is now a deliberate hard failure; do not silently recreate it or reduce the high-water mark. No active-version switching, production installer, stable metadata signing, or publication was performed.
+
+### Remaining release gates
+
+Trusted download registration, native Save As consent and exclusive attachment takeover remain missing; the earlier original-response mirror and host worker are experimental. The local actor transport still lacks an integrated native debugger frontend and actual breakpoint/pause/resume/step execution. Typed committed-document autofill mutation, actual CSS mask display-list/WebRender integration and OS-enforced site isolation remain incomplete. Arbitrary background-tab transfer/painter reassignment remains open even though active-pane side movement is now implemented. Actual WPT execution requires the prepared pinned runner and compatible baseline/candidate executable; no WPT browser run or score is claimed. Production release trust, Windows installer acceptance and publication remain outstanding.
+
+**Release decision: NO-GO.** 658 tracked acceptance targets, not a completion percentage. Ten installer tests executed and passed in this batch; no new Rust build or browser-level Windows evidence was obtained.
