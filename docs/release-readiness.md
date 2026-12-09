@@ -1077,3 +1077,17 @@ python scripts/verify-native-browser.py --exe "<staged-preview>/urn-browser.exe"
 ```
 
 Verify native-results.json contains stable_normal_host_distinct_retained_hwnds_no_refetch and stable_normal_host_child_release in addition to existing suite gates. Neither marker has been observed. Manual tests: six retained tabs, seventh rejected, split remains usable, close/reopen, restore, minimize/restore, monitor DPI, physical keyboard/IME, renderer crash recovery while split is open, resource release, repeated selection and endurance. No native execution or performance measurements in this batch. **NO-GO.** 679 tracked acceptance targets. No main changes.
+
+
+## Batch 101 — retained background tab as secondary pane
+
+Browser [engineering/retained-split-tabs](https://github.com/gauravvvvvvvvvv/urn/tree/engineering/retained-split-tabs), commits 0a810ddf7670df0a7fc1c2fbb26e55d1ac709bbb and 9f515b53696c4b65c94bd9cf5846e57bc802e172. With URN_STABLE_TAB_HOST=1 and an open split, dropping a loaded same-workspace background tab onto the secondary surface borrows the tab's existing view/native HWND/painter. The new role is placed, resized and shown before the old role is released. The anonymous secondary view is destroyed on replacement; a previously borrowed tab is hidden, not destroyed. The tab's title, history, URL, crash status and session data continue through the normal event model. Selecting the borrowed tab as primary or moving across workspaces releases the secondary role, then performs ordinary selection. This is an explicit design choice rather than automatic primary/secondary swapping. Closing the split leaves a borrowed tab alive. Content close requests on a borrowed view release its role instead of deleting a pinned or ordinary tab. Unvisited lazy restores, incomplete/crashed tabs and cross-workspace drops are rejected; no navigation is performed during assignment. Existing active-tab drag still swaps physical sides.
+
+Native driver extends --stable-tabs with actual tab subclass press/release and cursor placement, distinct retained HWND identity, old anonymous pane destruction, unchanged tab membership and bounded no-refetch checks after drag and role release. The interactive desktop must be unlocked; cursor position is restored. This is not physical input certification. No Rust compilation or Windows execution performed. Current environment has git and Python, but no cargo/rustc and direct GitHub clone fails DNS. Matching engine engineering/stable-tab-surfaces (also inherited by mask-position-size).
+```powershell
+cargo check -p urn-browser
+cargo build -p urn-browser
+# Stage with the existing preview packaging procedure, then:
+python scripts/verify-native-browser.py --exe "<staged-preview>/urn-browser.exe" --stable-tabs
+```
+Expected additional result stable_normal_host_retained_split_assignment_no_refetch is not observed. Manual acceptance: replace borrowed secondary with a third loaded tab; close split; reselect old borrowed tab; swap sides; navigate secondary and check original tab's history; cross-workspace release; drag invalid/unvisited tabs; renderer crash, focus, IME, failure rollback, DPI and GPU endurance. **NO-GO.** 680 tracked targets; source only for this batch. No main changes.
