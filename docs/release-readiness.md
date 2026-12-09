@@ -1055,3 +1055,25 @@ Remove-Item Env:URN_MASK_GEOMETRY_TEST
 ```
 
 Reconcile the patched layout crate and its dependencies into the resolved engine graph before running the native test. Expected URN_WEBRENDER_ALPHA_MASK_GROUP=PASS and URN_WEBRENDER_MASK_GEOMETRY=PASS are not observed evidence. Verify software and GPU independently, including pending decode invalidation. Full execution-control debugger remains blocked: pinned script thread's nested debugger pause loop blocks waiting on debugger IPC and unscoped Interrupt/Resume affect the event loop; document-bound read-only transport must not dispatch these controls until script-side realm ownership and bounded disconnect recovery exist. Automatic attachment takeover, vault delivery, repeat/external masks, OS-enforced isolation, production painter host integration, actual matched WPT execution, distribution and consolidation remain open. Cargo/rustc and DNS for direct clone unavailable in this environment. **NO-GO.** 678 tracked targets; zero new Rust or Windows test executions. No main changes.
+
+
+## Batch 100 — stable independent native painters in normal shell
+
+Browser branch [engineering/stable-normal-host](https://github.com/gauravvvvvvvvvv/urn/tree/engineering/stable-normal-host), commits 6194295a6a66d50d0f0b7687616eb8d923fea6f8, cd1c0258b4f166e0c29d316d7307d38b8dcb4c68 and 22fe7102370f9abe7232f10575030f93be28e2d0. Matching engine branch engineering/stable-tab-surfaces. With URN_STABLE_TAB_HOST=1, the existing normal window/tab/workspace/session shell creates a dedicated native child window and independent auxiliary painter per newly created tab. The original base child remains hidden and retained by the engine. Winit's existing ActiveEventLoop is passed through actual tab creation, reopen, workspace, recovery and command paths; there is no reused free-window pool. Selection places the new native child before exposing it, uses the engine auxiliary visibility APIs, hides the prior child, updates the actual page WindowId used for routing, and clears old input/IME state. Existing normal mode is unchanged; temporary mode does not inherit this experiment. Six normal tabs plus one separate split pane and one recovery slot fit the existing maximum eight auxiliary contexts. Restored sessions exceeding capacity are rejected, not silently truncated. Recovery creates a fresh native surface rather than reusing an existing failed painter, with best-effort rollback if destroying the failed view errors.
+
+The old split pane remains a separately created view (not an existing tab role). Existing active-pane geometry swap remains available, but arbitrary background-tab transfer into the secondary pane and tab strip/metadata ownership for both pane roles are not implemented here. Visibility/layout transition failure rollback, actual focus and IME cancellation semantics, GPU context retention/release, HWND lifetime and resource cost require native acceptance. This is an opt-in preview integration, not a production-ready default or OS process-isolation boundary.
+
+Native acceptance driver verify-native-browser.py gains --stable-tabs, asserts distinct HWNDs for two loaded tabs, original child survival while hidden, exact original HWND on reselection, unchanged loopback document counts over a bounded selection observation, and closed child destruction. It still exercises the normal shell's existing session, workspace, split and native toolbar checks. Actual Rust compile and native script not run here. The verifier assumes the existing staged manifest and local controlled HTTP fixture; Win32 control messages are not physical input tests.
+
+```powershell
+# Browser stable-normal-host with sibling engine stable-tab-surfaces; prepared toolchain/ANGLE.
+cargo check -p urn-browser
+cargo build -p urn-browser
+$env:URN_STABLE_TAB_HOST="1"
+cargo run -p urn-browser -- "http://127.0.0.1:<controlled-port>/"
+Remove-Item Env:URN_STABLE_TAB_HOST
+# Use the normal existing staging procedure, then the exact staged executable.
+python scripts/verify-native-browser.py --exe "<staged-preview>/urn-browser.exe" --stable-tabs
+```
+
+Verify native-results.json contains stable_normal_host_distinct_retained_hwnds_no_refetch and stable_normal_host_child_release in addition to existing suite gates. Neither marker has been observed. Manual tests: six retained tabs, seventh rejected, split remains usable, close/reopen, restore, minimize/restore, monitor DPI, physical keyboard/IME, renderer crash recovery while split is open, resource release, repeated selection and endurance. No native execution or performance measurements in this batch. **NO-GO.** 679 tracked acceptance targets. No main changes.
