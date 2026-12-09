@@ -1,0 +1,19 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>URN mask compositing gate</title>
+<style>
+html,body {margin:0;background:rgb(0,0,0)}
+main {display:grid;grid-template-columns:repeat(4,100px);grid-auto-rows:100px}
+.tile {width:100px;height:100px;background:rgb(255,255,255)}
+.alpha {mask-image:linear-gradient(to right,black 50%,transparent 50%);mask-mode:alpha}
+.luminance {mask-image:linear-gradient(to right,white 50%,black 50%);mask-mode:luminance}
+.subtract {mask-image:linear-gradient(to right,black 75%,transparent 75%),linear-gradient(to right,transparent 50%,black 50%);mask-composite:subtract}
+.intersect {mask-image:linear-gradient(to right,black 75%,transparent 75%),linear-gradient(to right,transparent 50%,black 50%);mask-composite:intersect}
+.exclude {mask-image:linear-gradient(to right,black 75%,transparent 75%),linear-gradient(to right,transparent 50%,black 50%);mask-composite:exclude}
+.add {mask-image:linear-gradient(to right,black 75%,transparent 75%),linear-gradient(to right,transparent 50%,black 50%);mask-composite:add}
+.group {background:none;mask-image:linear-gradient(rgba(0,0,0,.5),rgba(0,0,0,.5));position:relative}
+.group span {position:absolute;top:0;bottom:0;width:75px;background:white}
+.group span:last-child {right:0}
+.control {background:rgb(255,255,255)}
+</style>
+<main><div class="tile alpha"></div><div class="tile luminance"></div><div class="tile subtract"></div><div class="tile intersect"></div><div class="tile exclude"></div><div class="tile add"></div><div class="tile group"><span></span><span></span></div><div class="tile control"></div></main>
