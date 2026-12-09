@@ -1,0 +1,64 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Urn Engine local smoke fixture</title>
+<style>
+:root { color-scheme: light; font: 16px system-ui, sans-serif; color: #182321; background: #eef3ee; }
+body { max-width: 800px; margin: 30px auto; padding: 20px; }
+.grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(180px, 1fr)); gap: 12px; }
+article { border: 1px solid #aab8af; border-radius: 8px; background: white; padding: 16px; }
+button, input, select { font: inherit; padding: 8px; }
+#scroll { height: 120px; overflow: auto; border: 1px solid #aab8af; padding: 10px; }
+.spacer { height: 320px; background: linear-gradient(#eee, #abc); }
+canvas { border: 1px solid #aab8af; }
+</style>
+</head>
+<body>
+<h1>Urn Engine smoke fixture</h1>
+<p>Local content only. Expected checks should show PASS. No external network requests.</p>
+<output id="report" aria-live="polite">JavaScript not executed</output>
+<div class="grid">
+<article><h2>Text and input</h2><label for="text">Type or paste</label><input id="text"><p id="echo"></p><button id="count">Clicks: 0</button></article>
+<article><h2>Canvas</h2><canvas width="140" height="70" id="canvas"></canvas><p>Expected: green rectangle.</p></article>
+<article><h2>Navigation</h2><a href="second.html">Open second page</a><p>Test back, forward, reload and multiple views.</p><a href="#bottom">Jump to bottom</a></article>
+<article><h2>Scrolling</h2><div id="scroll"><div>Start</div><div class="spacer"></div><div>End</div></div></article>
+</div>
+<h2>Focus and selection</h2>
+<p>Select this sentence, copy it and paste into the input above. Try keyboard navigation and an IME if available.</p>
+<label for="choice">Select menu (host support may be incomplete)</label><select id="choice"><option>One</option><option>Two</option></select>
+<p id="bottom">End of fixture.</p>
+<script>
+(() => {
+  const checks = [];
+  function check(name, fn) {
+    try { checks.push(name + ': ' + (fn() ? 'PASS' : 'FAIL')); }
+    catch (error) { checks.push(name + ': FAIL (' + error.name + ')'); }
+  }
+  check('DOM', () => document.querySelectorAll('article').length === 4);
+  check('CSS Grid', () => getComputedStyle(document.querySelector('.grid')).display === 'grid');
+  check('JavaScript', () => [1, 2, 3].map(x => x * 2).join(',') === '2,4,6');
+  check('Local storage', () => {
+    localStorage.setItem('urn-fixture', 'ok');
+    const ok = localStorage.getItem('urn-fixture') === 'ok';
+    localStorage.removeItem('urn-fixture'); return ok;
+  });
+  check('Canvas', () => {
+    const ctx = document.querySelector('#canvas').getContext('2d');
+    ctx.fillStyle = '#008000'; ctx.fillRect(0, 0, 140, 70);
+    return ctx.getImageData(2, 2, 1, 1).data[1] === 128;
+  });
+  document.querySelector('#report').textContent = checks.join(' | ');
+  let count = 0;
+  document.querySelector('#count').addEventListener('click', event => {
+    event.currentTarget.textContent = 'Clicks: ' + (++count);
+  });
+  document.querySelector('#text').addEventListener('input', event => {
+    document.querySelector('#echo').textContent = event.target.value;
+  });
+  document.title = 'Urn fixture ready';
+})();
+</script>
+</body>
+</html>
