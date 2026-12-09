@@ -56,7 +56,7 @@ impl Frontend {
     /// Return the next discovery request, if any. Event packets are not
     /// acknowledgements; only a final reply without a type clears pending.
     pub(crate) fn response(&mut self, packet:&Value)->Result<Option<Value>,&'static str> {
-        if packet.get("type").is_some() {return Ok(None);}
+        if packet.get("type").is_some() || packet.get("applicationType").is_some() {return Ok(None);}
         let Some((from,kind))=self.pending.clone() else{return Ok(None);};
         if packet["from"].as_str()!=Some(&from) {return Ok(None);}
         self.pending=None;
@@ -98,22 +98,32 @@ impl Frontend {
 pub(crate) struct LocalDebugger {
     client: servo::LocalDevtoolsClient,
     frontend: Frontend,
+    deadline: Option<std::time::Instant>,
 }
 #[cfg(all(windows, feature="local-debugger"))]
 impl LocalDebugger {
-    pub(crate) fn new(client:servo::LocalDevtoolsClient)->Self {Self{client,frontend:Frontend::default()}}
+    pub(crate) fn new(client:servo::LocalDevtoolsClient)->Self {Self{client,frontend:Frontend::default(),deadline:None}}
     pub(crate) fn action(&mut self, action:DebugAction)->Result<(), &'static str> {
         let request=self.frontend.action(action)?;
-        self.client.send(&request).map_err(|_|"local actor send failed")
+        self.send(&request)
     }
     pub(crate) fn breakpoint(&mut self, source:&str,line:u32,column:u32,remove:bool)->Result<(), &'static str> {
         let request=self.frontend.breakpoint(source,line,column,remove)?;
-        self.client.send(&request).map_err(|_|"local actor send failed")
+        self.send(&request)
+    }
+    fn send(&mut self, request:&Value)->Result<(), &'static str> {
+        if self.client.send(request).is_err(){self.client.revoke();return Err("local actor send failed");}
+        self.deadline=Some(std::time::Instant::now()+Duration::from_secs(10));
+        Ok(())
     }
     pub(crate) fn poll(&mut self)->Result<Option<Value>, &'static str> {
+        if self.client.is_revoked(){return Err("local actor session revoked");}
+        if self.deadline.is_some_and(|deadline| std::time::Instant::now()>=deadline){self.client.revoke();return Err("local actor command timed out");}
         let Some(packet)=self.client.receive(Duration::ZERO).map_err(|_|"local actor receive failed")? else{return Ok(None);};
-        if let Some(next)=self.frontend.response(&packet)? {
-            self.client.send(&next).map_err(|_|"local actor send failed")?;
+        match self.frontend.response(&packet){
+            Ok(Some(next))=>self.send(&next)?,
+            Ok(None)=>{if self.frontend.pending.is_none(){self.deadline=None;}},
+            Err(error)=>{self.client.revoke();return Err(error);}
         }
         Ok(Some(packet))
     }
