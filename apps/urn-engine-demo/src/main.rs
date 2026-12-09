@@ -1,6 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
 #[cfg(windows)]
+mod browser_model;
+#[cfg(windows)]
 mod toolbar;
 #[cfg(windows)]
 mod windows;

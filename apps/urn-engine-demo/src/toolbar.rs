@@ -5,12 +5,15 @@ use std::ptr::null_mut;
 
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{EnableWindow, VK_RETURN};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    EnableWindow, GetFocus, GetKeyState, SetFocus, VK_CONTROL, VK_SHIFT, VK_MENU,
+    VK_RETURN, VK_TAB, VK_F5, VK_LEFT, VK_RIGHT,
+};
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CB_ADDSTRING, CB_DELETESTRING, CB_GETCURSEL, CB_SETCURSEL, CBN_SELCHANGE, CBS_DROPDOWNLIST,
+    CB_ADDSTRING, CB_DELETESTRING, CB_GETCURSEL, CB_INSERTSTRING, CB_SETCURSEL, CBN_SELCHANGE, CBS_DROPDOWNLIST, EM_SETSEL, GetDlgCtrlID,
     CreateWindowExW, ES_AUTOHSCROLL, GetWindowTextW, SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW,
-    SetWindowPos, SetWindowTextW, WM_COMMAND, WM_KEYDOWN, WS_CHILD, WS_EX_CLIENTEDGE, WS_TABSTOP,
+    SetWindowPos, SetWindowTextW, WM_COMMAND, WM_KEYDOWN, WM_SYSKEYDOWN, WS_CHILD, WS_EX_CLIENTEDGE, WS_TABSTOP,
     WS_VISIBLE,
 };
 use windows_sys::core::{PCWSTR, w};
@@ -29,6 +32,9 @@ pub const CLOSE_VIEW: u16 = 7;
 pub const VIEWS: u16 = 8;
 const ADDRESS: u16 = 9;
 const STATUS: u16 = 10;
+pub const FOCUS_ADDRESS: u16 = 11;
+pub const NEXT_VIEW: u16 = 12;
+pub const PREVIOUS_VIEW: u16 = 13;
 
 pub fn hwnd(window: &Window) -> io::Result<HWND> {
     match window.window_handle().map(|handle| handle.as_raw()) {
@@ -89,7 +95,25 @@ unsafe extern "system" fn on_message(
     reference: usize,
 ) -> LRESULT {
     let action = match msg {
-        WM_KEYDOWN if wparam == usize::from(VK_RETURN) => Some(GO),
+        WM_KEYDOWN | WM_SYSKEYDOWN => {
+            let key = match wparam as u16 {
+                0x4c => "L", 0x44 => "D", 0x54 => "T", 0x57 => "W", 0x52 => "R",
+                VK_TAB => "Tab", VK_F5 => "F5", VK_LEFT => "Left", VK_RIGHT => "Right",
+                _ => "",
+            };
+            // SAFETY: These query the registering UI thread's keyboard state.
+            let (ctrl, shift, alt, address) = unsafe {
+                (GetKeyState(i32::from(VK_CONTROL)) < 0,
+                 GetKeyState(i32::from(VK_SHIFT)) < 0,
+                 GetKeyState(i32::from(VK_MENU)) < 0,
+                 GetDlgCtrlID(window) == i32::from(ADDRESS))
+            };
+            if address && wparam == usize::from(VK_RETURN) && !ctrl && !alt {
+                Some(GO)
+            } else {
+                crate::browser_model::shortcut(key, ctrl, shift, alt)
+            }
+        },
         WM_COMMAND if lparam != 0 => {
             let id = wparam as u16;
             let notification = (wparam >> 16) as u32;
@@ -113,7 +137,7 @@ unsafe extern "system" fn on_message(
 
 pub struct Toolbar {
     _parent_subclass: Subclass,
-    _address_subclass: Subclass,
+    _control_subclasses: Vec<Subclass>,
     buttons: [(HWND, i32); 7],
     address: HWND,
     views: HWND,
@@ -135,11 +159,11 @@ impl Toolbar {
             (control(parent, STOP, w!("BUTTON"), w!("Stop"), 0, 0)?, 50),
             (control(parent, GO, w!("BUTTON"), w!("Go"), 0, 0)?, 45),
             (
-                control(parent, NEW_VIEW, w!("BUTTON"), w!("New view"), 0, 0)?,
+                control(parent, NEW_VIEW, w!("BUTTON"), w!("New tab"), 0, 0)?,
                 83,
             ),
             (
-                control(parent, CLOSE_VIEW, w!("BUTTON"), w!("Close view"), 0, 0)?,
+                control(parent, CLOSE_VIEW, w!("BUTTON"), w!("Close tab"), 0, 0)?,
                 95,
             ),
         ];
@@ -161,10 +185,14 @@ impl Toolbar {
         )?;
         let status = control(parent, STATUS, w!("STATIC"), w!("Ready"), 0, 0)?;
         let parent_subclass = Subclass::install(parent, proxy.clone())?;
-        let address_subclass = Subclass::install(address, proxy)?;
+        let mut control_subclasses = Vec::new();
+        for window in std::iter::once(address).chain(std::iter::once(views))
+            .chain(buttons.iter().map(|(window, _)| *window)) {
+            control_subclasses.push(Subclass::install(window, proxy.clone())?);
+        }
         Ok(Self {
             _parent_subclass: parent_subclass,
-            _address_subclass: address_subclass,
+            _control_subclasses: control_subclasses,
             buttons,
             address,
             views,
@@ -210,6 +238,27 @@ impl Toolbar {
         String::from_utf16_lossy(&buffer[..len.max(0) as usize])
     }
 
+    pub fn address_has_focus(&self) -> bool {
+        // SAFETY: The edit control belongs to this UI thread.
+        unsafe { GetFocus() == self.address }
+    }
+
+    pub fn focus_address(&self) {
+        // SAFETY: The edit control remains live on this UI thread.
+        unsafe {
+            SetFocus(self.address);
+            SendMessageW(self.address, EM_SETSEL, 0, -1);
+        }
+    }
+
+    pub fn set_history(&self, back: bool, forward: bool) {
+        // SAFETY: Both controls belong to the live toolbar.
+        unsafe {
+            EnableWindow(self.buttons[0].0, i32::from(back));
+            EnableWindow(self.buttons[1].0, i32::from(forward));
+        }
+    }
+
     pub fn set_address(&self, address: &str) {
         set_text(self.address, address);
     }
@@ -223,10 +272,23 @@ impl Toolbar {
         unsafe { EnableWindow(self.buttons[3].0, i32::from(enabled)) };
     }
 
-    pub fn add_view(&self, view_number: u64) {
-        let label = wide(&format!("View {view_number}"));
+    pub fn add_view(&self) {
+        let label = wide("New tab");
         // SAFETY: Pointer remains valid through the synchronous native message.
         unsafe { SendMessageW(self.views, CB_ADDSTRING, 0, label.as_ptr() as LPARAM) };
+    }
+
+    pub fn set_view_label(&self, index: usize, text: &str) {
+        let label = wide(text);
+        let selected = self.selected_view();
+        // SAFETY: The combo box owns the copied string; the pointer remains live.
+        unsafe {
+            SendMessageW(self.views, CB_DELETESTRING, index, 0);
+            SendMessageW(self.views, CB_INSERTSTRING, index, label.as_ptr() as LPARAM);
+            if let Some(selected) = selected {
+                SendMessageW(self.views, CB_SETCURSEL, selected, 0);
+            }
+        }
     }
 
     pub fn remove_view(&self, index: usize) {

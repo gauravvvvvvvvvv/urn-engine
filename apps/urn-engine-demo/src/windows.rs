@@ -18,10 +18,11 @@ use winit::event::{
     ElementState, Ime, KeyEvent, MouseButton as NativeButton, MouseScrollDelta, WindowEvent,
 };
 use winit::event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy};
-use winit::keyboard::{Key as NativeKey, KeyLocation, ModifiersState, PhysicalKey};
+use winit::keyboard::{Key as NativeKey, KeyCode, KeyLocation, ModifiersState, PhysicalKey};
 use winit::platform::windows::WindowAttributesExtWindows;
 use winit::window::{CursorIcon, Window, WindowId};
 
+use crate::browser_model::{address_target, shortcut, tab_label};
 use crate::toolbar::{self, Toolbar};
 
 pub enum HostEvent {
@@ -33,7 +34,7 @@ pub fn run() -> Result<(), Box<dyn Error>> {
     let event_loop = EventLoop::with_user_event().build()?;
     let start = std::env::args()
         .nth(1)
-        .map(|url| Url::parse(&url))
+        .map(|url| address_target(&url))
         .transpose()?;
     let mut app = App {
         proxy: event_loop.create_proxy(),
@@ -104,6 +105,9 @@ struct Tab {
     url: Option<Url>,
     title: Option<String>,
     cursor: Cursor,
+    back: bool,
+    forward: bool,
+    status: &'static str,
 }
 
 struct Host {
@@ -177,7 +181,9 @@ impl Host {
         };
         let id = host.new_view()?;
         if let Some(url) = start {
+            host.toolbar.set_address(url.as_str());
             host.engine.navigate(id, &url)?;
+            host.focus_page()?;
         }
         Ok(host)
     }
@@ -231,9 +237,13 @@ impl Host {
             title: None,
             url: None,
             cursor: Cursor::default(),
+            back: false,
+            forward: false,
+            status: "Ready",
         });
-        self.toolbar.add_view(id.get());
+        self.toolbar.add_view();
         self.switch_to(self.views.len() - 1)?;
+        self.toolbar.focus_address();
         Ok(id)
     }
 
@@ -261,7 +271,8 @@ impl Host {
         self.toolbar.select_view(index);
         self.toolbar
             .set_address(tab.url.as_ref().map_or("about:blank", Url::as_str));
-        self.toolbar.status("Ready");
+        self.toolbar.status(tab.status);
+        self.toolbar.set_history(tab.back, tab.forward);
         self.active = Some(index);
         self.update_title();
         self.focus_page()?;
@@ -303,6 +314,16 @@ impl Host {
             return Ok(());
         };
         match action {
+            toolbar::FOCUS_ADDRESS => self.toolbar.focus_address(),
+            toolbar::NEXT_VIEW | toolbar::PREVIOUS_VIEW => {
+                if let Some(index) = self.active {
+                    let n = self.views.len();
+                    let next = if action == toolbar::NEXT_VIEW {
+                        (index + 1) % n
+                    } else { (index + n - 1) % n };
+                    self.switch_to(next)?;
+                }
+            }
             toolbar::BACK => self.engine.back(id)?,
             toolbar::FORWARD => self.engine.forward(id)?,
             toolbar::RELOAD => self.engine.reload(id)?,
@@ -322,8 +343,9 @@ impl Host {
             }
             toolbar::GO => {
                 let typed = self.toolbar.address();
-                let url = Url::parse(typed.trim()).map_err(|_| EngineError::InvalidUrl)?;
+                let url = address_target(&typed)?;
                 self.engine.navigate(id, &url)?;
+                self.toolbar.set_address(url.as_str());
                 self.focus_page()?;
             }
             _ => {}
@@ -339,19 +361,23 @@ impl Host {
                     let active = self.active_id() == Some(id);
                     match event {
                         ViewEvent::TitleChanged(title) => {
-                            if let Some(tab) = self.views.iter_mut().find(|tab| tab.id == id) {
+                            if let Some(index) = self.views.iter().position(|tab| tab.id == id) {
+                                let tab = &mut self.views[index];
                                 tab.title = title;
+                                self.toolbar.set_view_label(index, &tab_label(tab.title.as_deref(), tab.url.as_ref()));
                             }
                             if active {
                                 self.update_title();
                             }
                         }
                         ViewEvent::UrlChanged(url) => {
-                            if active {
+                            if active && !self.toolbar.address_has_focus() {
                                 self.toolbar.set_address(url.as_str());
                             }
-                            if let Some(tab) = self.views.iter_mut().find(|tab| tab.id == id) {
+                            if let Some(index) = self.views.iter().position(|tab| tab.id == id) {
+                                let tab = &mut self.views[index];
                                 tab.url = Some(url);
+                                self.toolbar.set_view_label(index, &tab_label(tab.title.as_deref(), tab.url.as_ref()));
                             }
                         }
                         ViewEvent::CursorChanged(cursor) => {
@@ -365,12 +391,25 @@ impl Host {
                         ViewEvent::FrameReady if active && !self.occluded && !self.minimized => {
                             self.page.request_redraw();
                         }
-                        ViewEvent::LoadState(state) if active => self.toolbar.status(match state {
-                            NavigationState::Started => "Loading",
-                            NavigationState::HeadParsed => "Receiving page",
-                            NavigationState::Complete => "Loaded",
-                            NavigationState::Stopped => "Stopped",
-                        }),
+                        ViewEvent::HistoryChanged { back, forward } => {
+                            if let Some(tab) = self.views.iter_mut().find(|tab| tab.id == id) {
+                                tab.back = back;
+                                tab.forward = forward;
+                            }
+                            if active { self.toolbar.set_history(back, forward); }
+                        }
+                        ViewEvent::LoadState(state) => {
+                            let status = match state {
+                                NavigationState::Started => "Loading",
+                                NavigationState::HeadParsed => "Receiving page",
+                                NavigationState::Complete => "Loaded",
+                                NavigationState::Stopped => "Stopped",
+                            };
+                            if let Some(tab) = self.views.iter_mut().find(|tab| tab.id == id) {
+                                tab.status = status;
+                            }
+                            if active { self.toolbar.status(status); }
+                        }
                         ViewEvent::NavigationBlocked if active => {
                             self.toolbar.status("Navigation blocked")
                         }
@@ -380,7 +419,12 @@ impl Host {
                         ViewEvent::NewWindowDenied if active => {
                             self.toolbar.status("Pop-up blocked")
                         }
-                        ViewEvent::Crashed if active => self.toolbar.status("Page process failed"),
+                        ViewEvent::Crashed => {
+                            if let Some(tab) = self.views.iter_mut().find(|tab| tab.id == id) {
+                                tab.status = "Page process failed";
+                            }
+                            if active { self.toolbar.status("Page process failed"); }
+                        },
                         ViewEvent::CloseRequested if active => {
                             if let Err(error) = self.close_active() {
                                 self.toolbar.status(&error.to_string());
@@ -453,7 +497,28 @@ impl Host {
                 event,
                 is_synthetic: false,
                 ..
-            } => Input::Keyboard(keyboard(event, self.modifiers, self.composing)),
+            } => {
+                let key = match event.physical_key {
+                    PhysicalKey::Code(KeyCode::KeyL) => "L",
+                    PhysicalKey::Code(KeyCode::KeyD) => "D",
+                    PhysicalKey::Code(KeyCode::KeyT) => "T",
+                    PhysicalKey::Code(KeyCode::KeyW) => "W",
+                    PhysicalKey::Code(KeyCode::KeyR) => "R",
+                    PhysicalKey::Code(KeyCode::F5) => "F5",
+                    PhysicalKey::Code(KeyCode::Tab) => "Tab",
+                    PhysicalKey::Code(KeyCode::ArrowLeft) => "Left",
+                    PhysicalKey::Code(KeyCode::ArrowRight) => "Right",
+                    _ => "",
+                };
+                if !self.composing && let Some(action) = shortcut(
+                    key, self.modifiers.control_key(), self.modifiers.shift_key(), self.modifiers.alt_key()) {
+                    if event.state == ElementState::Pressed && !event.repeat {
+                        return self.command(action);
+                    }
+                    return Ok(());
+                }
+                Input::Keyboard(keyboard(event, self.modifiers, self.composing))
+            },
             WindowEvent::Ime(ime) => {
                 let (state, data) = match ime {
                     Ime::Enabled => return Ok(()),
