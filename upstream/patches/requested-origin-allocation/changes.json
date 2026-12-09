@@ -1,0 +1,115 @@
+{
+  "revision": "4e136d8ef31b7c4748fbfac606ca463f3efd7537",
+  "files": [
+    {
+      "path": "components/constellation/event_loop.rs",
+      "upstream_blob": "29f71b59d6bfe1435bd04e099824e8ba27ce1c10",
+      "replacements": [
+        [
+          "    id: ScriptEventLoopId,\n    /// When running",
+          "    id: ScriptEventLoopId,\n    // Assigned by the trusted constellation, before publication.\n    private_profile: bool,\n    /// When running"
+        ],
+        [
+          "        let event_loop = Rc::new(event_loop);",
+          "        let mut event_loop = event_loop;\n        event_loop.private_profile = is_private;\n        let event_loop = Rc::new(event_loop);"
+        ],
+        [
+          "            id,\n            background_hang_monitor_sender: None,",
+          "            id,\n            private_profile: false,\n            background_hang_monitor_sender: None,"
+        ],
+        [
+          "            id,\n            background_hang_monitor_sender: Some(background_hand_monitor_sender),",
+          "            id,\n            private_profile: false,\n            background_hang_monitor_sender: Some(background_hand_monitor_sender),"
+        ],
+        [
+          "    pub(crate) fn id(&self) -> ScriptEventLoopId {",
+          "    pub(crate) fn private_profile(&self) -> bool { self.private_profile }\n\n    pub(crate) fn id(&self) -> ScriptEventLoopId {"
+        ]
+      ]
+    },
+    {
+      "path": "components/constellation/constellation.rs",
+      "upstream_blob": "3467aa0a07532d127f94a32823f5517343c2cb86",
+      "replacements": [
+        [
+          "    event_loops: HashMap<Host, Weak<EventLoop>>,",
+          "    // Public and private resources must not reuse the same script event loop.\n    event_loops: HashMap<(Host, bool), Weak<EventLoop>>,"
+        ],
+        [
+          "        host: &Host,\n        webview_id: &WebViewId,\n    ) -> Result<Weak<EventLoop>, &'static str>",
+          "        host: &Host,\n        webview_id: &WebViewId,\n        is_private: bool,\n    ) -> Result<Weak<EventLoop>, &'static str>"
+        ],
+        [
+          "            .event_loops\n            .get(host)",
+          "            .event_loops\n            .get(&(host.clone(), is_private))"
+        ],
+        [
+          "            .insert(host.clone(), Rc::downgrade(event_loop))",
+          "            .insert((host.clone(), event_loop.private_profile()), Rc::downgrade(event_loop))"
+        ],
+        [
+          "        registered_domain_name: &Option<Host>,\n    ) -> Option<Rc<EventLoop>>",
+          "        registered_domain_name: &Option<Host>,\n        is_private: bool,\n    ) -> Option<Rc<EventLoop>>"
+        ],
+        [
+          "                return Some(parent.event_loop.clone());",
+          "                return (parent.event_loop.private_profile() == is_private).then(|| parent.event_loop.clone());"
+        ],
+        [
+          "                return Some(creator.event_loop.clone());",
+          "                return (creator.event_loop.private_profile() == is_private).then(|| creator.event_loop.clone());"
+        ],
+        [
+          "        self.get_event_loop(registered_domain_name, &webview_id)\n            .ok()?\n            .upgrade()",
+          "        self.get_event_loop(registered_domain_name, &webview_id, is_private)\n            .ok()?\n            .upgrade()\n            .filter(|event_loop| event_loop.private_profile() == is_private)"
+        ],
+        [
+          "            &registered_domain_name,\n        ) {",
+          "            &registered_domain_name,\n            is_private,\n        ) {"
+        ],
+        [
+          "        let viewport_details = browsing_context.viewport_details;\n        let pipeline_id = browsing_context.pipeline_id;\n\n        let Some(pipeline) = self.pipelines.get(&pipeline_id) else {\n            return warn!(\"failed pipeline is missing\");",
+          "        let viewport_details = browsing_context.viewport_details;\n        let is_private = browsing_context.is_private;\n        let pipeline_id = browsing_context.pipeline_id;\n\n        let Some(pipeline) = self.pipelines.get(&pipeline_id) else {\n            return warn!(\"failed pipeline is missing\");"
+        ],
+        [
+          "        let is_private = false;\n        self.new_pipeline(\n            new_pipeline_id,\n            browsing_context_id,\n            webview_id,\n            None,\n            opener,\n            viewport_details,\n            new_load_data,",
+          "        self.new_pipeline(\n            new_pipeline_id,\n            browsing_context_id,\n            webview_id,\n            None,\n            opener,\n            viewport_details,\n            new_load_data,"
+        ],
+        [
+          "    event_loops: HashMap<(Host, bool), Weak<EventLoop>>,",
+          "    event_loops: HashMap<(UrnLoopKey, bool), Weak<EventLoop>>,"
+        ],
+        [
+          "/// A browsing context group.\n",
+          "// Exact requested-origin allocation is an opt-in build experiment. It is not\n// a committed-origin lock: redirects and inherited origins need further work.\n#[derive(Clone, Debug, Eq, PartialEq, Hash)]\nenum UrnLoopKey {\n    Site(Host),\n    Origin(ImmutableOrigin),\n}\n\nfn urn_requested_loop_key(url: &ServoUrl, strict: bool) -> Option<UrnLoopKey> {\n    if strict {\n        // Never reuse an opaque/non-network origin via a URL-derived key.\n        match url.scheme() {\n            \"http\" | \"https\" => Some(UrnLoopKey::Origin(url.origin())),\n            _ => None,\n        }\n    } else {\n        registered_domain_name(url).map(UrnLoopKey::Site)\n    }\n}\n\n#[cfg(test)]\nmod urn_origin_allocation_tests {\n    use super::*;\n\n    #[test]\n    fn strict_requested_origin_keys_include_scheme_host_and_port() {\n        let key = |s: &str| urn_requested_loop_key(&ServoUrl::parse(s).unwrap(), true);\n        let base = key(\"https://example.com/a\");\n        assert!(base.is_some());\n        assert_eq!(base, key(\"https://example.com:443/b\"));\n        assert_ne!(base, key(\"http://example.com/a\"));\n        assert_ne!(base, key(\"https://example.com:8443/a\"));\n        assert_ne!(base, key(\"https://sub.example.com/a\"));\n        assert_eq!(key(\"data:text/plain,a\"), None);\n        assert_eq!(key(\"about:blank\"), None);\n    }\n\n    #[test]\n    fn legacy_requested_site_key_retains_same_site_reuse() {\n        let key = |s: &str| urn_requested_loop_key(&ServoUrl::parse(s).unwrap(), false);\n        let base = key(\"https://example.com/a\");\n        assert!(base.is_some());\n        assert_eq!(base, key(\"https://sub.example.com:8443/b\"));\n    }\n}\n\n/// A browsing context group.\n"
+        ],
+        [
+          "        host: &Host,\n        webview_id: &WebViewId,\n        is_private: bool,",
+          "        host: &UrnLoopKey,\n        webview_id: &WebViewId,\n        is_private: bool,"
+        ],
+        [
+          "fn set_event_loop(&mut self, event_loop: &Rc<EventLoop>, host: Host, webview_id: &WebViewId)",
+          "fn set_event_loop(&mut self, event_loop: &Rc<EventLoop>, host: UrnLoopKey, webview_id: &WebViewId)"
+        ],
+        [
+          "        registered_domain_name: &Option<Host>,\n        is_private: bool,",
+          "        registered_domain_name: &Option<UrnLoopKey>,\n        is_private: bool,"
+        ],
+        [
+          "            registered_domain_name(&load_data.url)\n        };",
+          "            urn_requested_loop_key(&load_data.url, option_env!(\"URN_EXPERIMENTAL_ORIGIN_ALLOCATION\") == Some(\"1\"))\n        };"
+        ]
+      ]
+    },
+    {
+      "path": "components/script/dom/document/document.rs",
+      "upstream_blob": "b0a3f874b5ce9cdfddea4e8a617d63ec77e5fc75",
+      "replacements": [
+        [
+          "    fn SetDomain(&self, value: DOMString) -> ErrorResult {\n",
+          "    fn SetDomain(&self, value: DOMString) -> ErrorResult {\n        // Opt-in exact-origin event-loop experiment cannot support domain relaxation.\n        if option_env!(\"URN_EXPERIMENTAL_ORIGIN_ALLOCATION\") == Some(\"1\") {\n            return Err(Error::Security(Some(\"document.domain is disabled in experimental origin allocation\".into())));\n        }\n"
+        ]
+      ]
+    }
+  ]
+}
