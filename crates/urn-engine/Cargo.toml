@@ -10,6 +10,8 @@ servo-multiprocess = ["servo-backend", "servo/multiprocess"]
 brave-content-blocking = ["servo-backend", "dep:servo_net"]
 # Requires the response-metadata patch on the existing servo-net override.
 response-metadata = ["brave-content-blocking"]
+# Requires original-fetch-stream and host-download-api upstream patches.
+owned-download = ["servo-backend", "dep:servo_net"]
 servo-backend = ["dep:dpi", "dep:euclid", "dep:raw-window-handle", "dep:servo"]
 
 [dependencies]
