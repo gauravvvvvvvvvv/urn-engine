@@ -121,6 +121,9 @@ impl RequestPolicy {
 #[derive(Default)]
 pub struct EngineConfig {
     pub policy: RequestPolicy,
+    /// Trusted embedder consent, isolated synthetic debugging only; never enable for a persistent profile.
+    #[cfg(feature = "local-debugger")]
+    pub local_debugger_confirmed: bool,
     /// Dedicated existing normal-profile directory, never passed by a temporary host.
     pub persistent_profile: Option<std::path::PathBuf>,
     /// Experimental content subprocesses; not a Windows security sandbox.
@@ -314,6 +317,15 @@ pub struct ResponseMetadata {
 }
 
 pub trait Session {
+    #[cfg(feature = "local-debugger")]
+    fn debugger_action(&mut self, _action: crate::DebugAction) -> Result<(), EngineError> { Err(EngineError::Unsupported) }
+    #[cfg(feature = "local-debugger")]
+    fn debugger_breakpoint(&mut self, _source:&str, _line:u32, _column:u32, _remove:bool) -> Result<(), EngineError> { Err(EngineError::Unsupported) }
+    /// Privileged synthetic fixture output; may contain page content. Do not log.
+    #[cfg(feature = "local-debugger")]
+    fn debugger_poll(&mut self) -> Result<Option<serde_json::Value>, EngineError> { Err(EngineError::Unsupported) }
+    #[cfg(feature = "local-debugger")]
+    fn debugger_revoke(&mut self) {}
     fn capabilities(&self) -> Capabilities;
     fn create_view(&mut self, viewport: Viewport) -> Result<ViewId, EngineError>;
     fn destroy_view(&mut self, id: ViewId) -> Result<(), EngineError>;
