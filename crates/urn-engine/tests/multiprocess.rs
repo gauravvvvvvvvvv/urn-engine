@@ -6,7 +6,14 @@ fn main() {}
 #[cfg(windows)]
 fn main() {
     let args: Vec<_> = std::env::args().skip(1).collect();
+    if args.first().map(String::as_str) == Some("--job-probe-child") {
+        return;
+    }
     if args.first().map(String::as_str) == Some("--content-process") {
+        let attempt = std::process::Command::new(std::env::current_exe().unwrap())
+            .arg("--job-probe-child")
+            .status();
+        assert!(attempt.is_err(), "content child could launch another process");
         assert_eq!(args.len(), 2, "invalid Servo content bootstrap");
         urn_engine::run_content_process(args[1].clone());
         return;
@@ -56,6 +63,9 @@ mod windows {
     }
 
     pub fn content_process_loads_script_and_paints() {
+        // The same executable is launchable by the unsandboxed host.
+        assert!(Command::new(std::env::current_exe().unwrap())
+            .arg("--job-probe-child").status().unwrap().success());
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let url = Url::parse(&format!("http://{}/", listener.local_addr().unwrap())).unwrap();
@@ -200,6 +210,6 @@ mod windows {
             );
             thread::sleep(Duration::from_millis(100));
         }
-        println!("content_process_loads_script_and_paints: passed (unsandboxed)");
+        println!("content_process_loads_script_and_paints: passed (job-supervised; token unsandboxed)");
     }
 }

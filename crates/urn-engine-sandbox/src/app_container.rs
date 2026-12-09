@@ -280,29 +280,6 @@ fn pipe() -> io::Result<(OwnedHandle, OwnedHandle)> {
     }
 }
 
-fn job() -> io::Result<OwnedHandle> {
-    // SAFETY: The unnamed job is independent and the handle is transferred once.
-    let job = unsafe { CreateJobObjectW(null(), null()) };
-    if job.is_null() {
-        return Err(io::Error::last_os_error());
-    }
-    let job = unsafe { OwnedHandle::from_raw_handle(job) };
-    let mut limits = JOBOBJECT_EXTENDED_LIMIT_INFORMATION::default();
-    limits.BasicLimitInformation.LimitFlags =
-        JOB_OBJECT_LIMIT_KILL_ON_JOB_CLOSE | JOB_OBJECT_LIMIT_ACTIVE_PROCESS;
-    limits.BasicLimitInformation.ActiveProcessLimit = 1;
-    // SAFETY: Limits have the layout and length required by this information class.
-    ok(unsafe {
-        SetInformationJobObject(
-            job.as_raw_handle(),
-            JobObjectExtendedLimitInformation,
-            (&limits as *const JOBOBJECT_EXTENDED_LIMIT_INFORMATION).cast(),
-            size_of_val(&limits) as u32,
-        )
-    })?;
-    Ok(job)
-}
-
 fn probe(
     executable: &Path,
     directory: &Path,
@@ -311,7 +288,7 @@ fn probe(
 ) -> io::Result<Outcome> {
     use std::io::Write;
 
-    let job = job()?;
+    let job = urn_engine_sandbox::process::single_process_job()?;
     let (stdin, request) = pipe()?;
     let (reply, stdout) = pipe()?;
     // SAFETY: The two parent handles remain open but cannot be inherited.
