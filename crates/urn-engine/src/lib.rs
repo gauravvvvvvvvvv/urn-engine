@@ -6,6 +6,9 @@
 use std::fmt;
 
 mod api;
+// Reference arithmetic only; no display-list integration yet.
+#[cfg(test)]
+mod mask_reference;
 pub use api::*;
 #[cfg(any(test, all(windows, feature = "servo-backend")))]
 mod dom_outline;
