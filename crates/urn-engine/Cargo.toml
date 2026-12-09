@@ -28,3 +28,9 @@ name = "multiprocess"
 path = "tests/multiprocess.rs"
 harness = false
 required-features = ["servo-multiprocess"]
+
+[[test]]
+name = "profile_persistence"
+path = "tests/profile_persistence.rs"
+harness = false
+required-features = ["persistent-profile", "servo-multiprocess"]
