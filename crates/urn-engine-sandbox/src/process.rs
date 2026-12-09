@@ -12,7 +12,11 @@ use windows_sys::Win32::System::JobObjects::*;
 use windows_sys::Win32::System::Threading::*;
 
 fn ok(value: i32) -> io::Result<()> {
-    if value != 0 { Ok(()) } else { Err(io::Error::last_os_error()) }
+    if value != 0 {
+        Ok(())
+    } else {
+        Err(io::Error::last_os_error())
+    }
 }
 
 fn wide(value: &OsStr) -> Vec<u16> {
@@ -54,7 +58,10 @@ impl ContentProcess {
     pub fn spawn(executable: &Path, token: &str) -> io::Result<Self> {
         // ipc-channel v0.23 uses UUIDs as its Windows bootstrap names.
         if token.is_empty() || !token.bytes().all(|b| b.is_ascii_hexdigit() || b == b'-') {
-            return Err(io::Error::new(io::ErrorKind::InvalidInput, "invalid IPC bootstrap name"));
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "invalid IPC bootstrap name",
+            ));
         }
         let job = single_process_job()?;
         let app = wide(executable.as_os_str());
@@ -70,9 +77,18 @@ impl ContentProcess {
         // No handles are inherited. The primary thread cannot execute until
         // the parent has assigned and verified its job.
         ok(unsafe {
-            CreateProcessW(app.as_ptr(), command.as_mut_ptr(), null(), null(), 0,
-                CREATE_SUSPENDED | CREATE_NO_WINDOW, null(), null(),
-                &startup, &mut info)
+            CreateProcessW(
+                app.as_ptr(),
+                command.as_mut_ptr(),
+                null(),
+                null(),
+                0,
+                CREATE_SUSPENDED | CREATE_NO_WINDOW,
+                null(),
+                null(),
+                &startup,
+                &mut info,
+            )
         })?;
         // SAFETY: Successful CreateProcessW transfers these two unique handles.
         let process = unsafe { OwnedHandle::from_raw_handle(info.hProcess) };
@@ -80,9 +96,16 @@ impl ContentProcess {
         let result = (|| -> io::Result<()> {
             // SAFETY: The process is suspended and all handles are owned here.
             unsafe {
-                ok(AssignProcessToJobObject(job.as_raw_handle(), process.as_raw_handle()))?;
+                ok(AssignProcessToJobObject(
+                    job.as_raw_handle(),
+                    process.as_raw_handle(),
+                ))?;
                 let mut member = 0;
-                ok(IsProcessInJob(process.as_raw_handle(), job.as_raw_handle(), &mut member))?;
+                ok(IsProcessInJob(
+                    process.as_raw_handle(),
+                    job.as_raw_handle(),
+                    &mut member,
+                ))?;
                 if member == 0 {
                     return Err(io::Error::other("content process is not in its job"));
                 }
@@ -100,10 +123,16 @@ impl ContentProcess {
             }
             return Err(error);
         }
-        Ok(Self { job, process, pid: info.dwProcessId })
+        Ok(Self {
+            job,
+            process,
+            pid: info.dwProcessId,
+        })
     }
 
-    pub fn id(&self) -> u32 { self.pid }
+    pub fn id(&self) -> u32 {
+        self.pid
+    }
 
     /// Wait for normal exit, then terminate the entire job if needed.
     pub fn wait(&self) -> io::Result<()> {

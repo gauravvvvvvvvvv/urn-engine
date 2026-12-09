@@ -1,5 +1,5 @@
 [workspace]
-exclude = ["upstream/vendor/servo-net-0.8.0"]
+exclude = ["upstream/vendor/servo-net-0.8.0", "upstream/vendor/servo-constellation-0.8.0"]
 members = ["crates/urn-engine", "crates/urn-engine-sandbox", "apps/urn-engine-demo", "xtask"]
 default-members = ["crates/urn-engine", "crates/urn-engine-sandbox", "xtask"]
 resolver = "3"
@@ -16,3 +16,4 @@ debug = 0
 
 [patch.crates-io]
 servo-net = { path = "upstream/vendor/servo-net-0.8.0" }
+servo-constellation = { path = "upstream/vendor/servo-constellation-0.8.0" }

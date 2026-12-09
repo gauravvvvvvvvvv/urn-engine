@@ -6346,8 +6346,6 @@ dependencies = [
 [[package]]
 name = "servo-constellation"
 version = "0.8.0"
-source = "registry+https://github.com/rust-lang/crates.io-index"
-checksum = "327d28714f0dcbb946844c83995ca01926d103c2bcbf6c6797f3f09c7893b4ea"
 dependencies = [
  "accesskit",
  "backtrace",
@@ -6385,6 +6383,7 @@ dependencies = [
  "servo-webxr-api",
  "stylo",
  "stylo_traits",
+ "urn-engine-sandbox",
 ]
 
 [[package]]
