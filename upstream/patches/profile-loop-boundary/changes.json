@@ -1,0 +1,83 @@
+{
+  "revision": "4e136d8ef31b7c4748fbfac606ca463f3efd7537",
+  "package": "servo-constellation",
+  "version": "0.8.0",
+  "files": [
+    {
+      "path": "event_loop.rs",
+      "upstream_blob": "29f71b59d6bfe1435bd04e099824e8ba27ce1c10",
+      "replacements": [
+        [
+          "    id: ScriptEventLoopId,\n    /// When running",
+          "    id: ScriptEventLoopId,\n    // Assigned by the trusted constellation, before publication.\n    private_profile: bool,\n    /// When running"
+        ],
+        [
+          "        let event_loop = Rc::new(event_loop);",
+          "        let mut event_loop = event_loop;\n        event_loop.private_profile = is_private;\n        let event_loop = Rc::new(event_loop);"
+        ],
+        [
+          "            id,\n            background_hang_monitor_sender: None,",
+          "            id,\n            private_profile: false,\n            background_hang_monitor_sender: None,"
+        ],
+        [
+          "            id,\n            background_hang_monitor_sender: Some(background_hand_monitor_sender),",
+          "            id,\n            private_profile: false,\n            background_hang_monitor_sender: Some(background_hand_monitor_sender),"
+        ],
+        [
+          "    pub(crate) fn id(&self) -> ScriptEventLoopId {",
+          "    pub(crate) fn private_profile(&self) -> bool { self.private_profile }\n\n    pub(crate) fn id(&self) -> ScriptEventLoopId {"
+        ]
+      ]
+    },
+    {
+      "path": "constellation.rs",
+      "upstream_blob": "3467aa0a07532d127f94a32823f5517343c2cb86",
+      "replacements": [
+        [
+          "    event_loops: HashMap<Host, Weak<EventLoop>>,",
+          "    // Public and private resources must not reuse the same script event loop.\n    event_loops: HashMap<(Host, bool), Weak<EventLoop>>,"
+        ],
+        [
+          "        host: &Host,\n        webview_id: &WebViewId,\n    ) -> Result<Weak<EventLoop>, &'static str>",
+          "        host: &Host,\n        webview_id: &WebViewId,\n        is_private: bool,\n    ) -> Result<Weak<EventLoop>, &'static str>"
+        ],
+        [
+          "            .event_loops\n            .get(host)",
+          "            .event_loops\n            .get(&(host.clone(), is_private))"
+        ],
+        [
+          "            .insert(host.clone(), Rc::downgrade(event_loop))",
+          "            .insert((host.clone(), event_loop.private_profile()), Rc::downgrade(event_loop))"
+        ],
+        [
+          "        registered_domain_name: &Option<Host>,\n    ) -> Option<Rc<EventLoop>>",
+          "        registered_domain_name: &Option<Host>,\n        is_private: bool,\n    ) -> Option<Rc<EventLoop>>"
+        ],
+        [
+          "                return Some(parent.event_loop.clone());",
+          "                return (parent.event_loop.private_profile() == is_private).then(|| parent.event_loop.clone());"
+        ],
+        [
+          "                return Some(creator.event_loop.clone());",
+          "                return (creator.event_loop.private_profile() == is_private).then(|| creator.event_loop.clone());"
+        ],
+        [
+          "        self.get_event_loop(registered_domain_name, &webview_id)\n            .ok()?\n            .upgrade()",
+          "        self.get_event_loop(registered_domain_name, &webview_id, is_private)\n            .ok()?\n            .upgrade()\n            .filter(|event_loop| event_loop.private_profile() == is_private)"
+        ],
+        [
+          "            &registered_domain_name,\n        ) {",
+          "            &registered_domain_name,\n            is_private,\n        ) {"
+        ],
+        [
+          "        let viewport_details = browsing_context.viewport_details;\n        let pipeline_id = browsing_context.pipeline_id;\n\n        let Some(pipeline) = self.pipelines.get(&pipeline_id) else {\n            return warn!(\"failed pipeline is missing\");",
+          "        let viewport_details = browsing_context.viewport_details;\n        let is_private = browsing_context.is_private;\n        let pipeline_id = browsing_context.pipeline_id;\n\n        let Some(pipeline) = self.pipelines.get(&pipeline_id) else {\n            return warn!(\"failed pipeline is missing\");"
+        ],
+        [
+          "        let is_private = false;\n        self.new_pipeline(\n            new_pipeline_id,\n            browsing_context_id,\n            webview_id,\n            None,\n            opener,\n            viewport_details,\n            new_load_data,",
+          "        self.new_pipeline(\n            new_pipeline_id,\n            browsing_context_id,\n            webview_id,\n            None,\n            opener,\n            viewport_details,\n            new_load_data,"
+        ]
+      ]
+    }
+  ]
+}
