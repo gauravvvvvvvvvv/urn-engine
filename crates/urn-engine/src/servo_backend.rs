@@ -229,6 +229,10 @@ impl Session for ServoSession {
         self.debugger.as_mut().ok_or(EngineError::Unsupported)?.poll().map_err(EngineError::BackendFailed)
     }
     #[cfg(feature = "local-debugger")]
+    fn debugger_pending(&self)->Result<bool,EngineError>{
+        Ok(self.debugger.as_ref().ok_or(EngineError::Unsupported)?.pending())
+    }
+    #[cfg(feature = "local-debugger")]
     fn debugger_revoke(&mut self){
         if let Some(debugger)=self.debugger.take(){debugger.revoke();}
     }
