@@ -132,6 +132,48 @@ pub enum NavigationState {
     Stopped,
 }
 
+/// Page-requested cursor independent of any rendering or windowing library.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[non_exhaustive]
+pub enum Cursor {
+    #[default]
+    Default,
+    Pointer,
+    ContextMenu,
+    Help,
+    Progress,
+    Wait,
+    Cell,
+    Crosshair,
+    Text,
+    VerticalText,
+    Alias,
+    Copy,
+    Move,
+    NoDrop,
+    NotAllowed,
+    Grab,
+    Grabbing,
+    EResize,
+    NResize,
+    NeResize,
+    NwResize,
+    SResize,
+    SeResize,
+    SwResize,
+    WResize,
+    EwResize,
+    NsResize,
+    NeswResize,
+    NwseResize,
+    ColResize,
+    RowResize,
+    AllScroll,
+    ZoomIn,
+    ZoomOut,
+    None,
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MouseButton {
     Left,
@@ -183,6 +225,7 @@ pub enum ViewEvent {
     UrlChanged(Url),
     TitleChanged(Option<String>),
     FaviconChanged,
+    CursorChanged(Cursor),
     HistoryChanged {
         back: bool,
         forward: bool,
