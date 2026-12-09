@@ -73,9 +73,9 @@ struct AuxiliarySurface {
 struct ServoSession {
     // Drop WebViews before Servo, and destroy the surface before its native window.
     views: BTreeMap<ViewId, (WebView, Viewport)>,
-    servo: Servo,
     #[cfg(feature = "local-debugger")]
     debugger: Option<crate::debugger::LocalDebugger>,
+    servo: Servo,
     surface: Rc<dyn RenderingContext>,
     _window: Option<Box<dyn Any>>,
     auxiliary: BTreeMap<ViewId, AuxiliarySurface>,
@@ -132,6 +132,8 @@ impl ServoSession {
         };
         let prefs = servo::Preferences {
             network_local_directory_listing_enabled: false,
+            #[cfg(feature = "local-debugger")]
+            devtools_server_enabled: false,
             ..Default::default()
         };
         let builder = ServoBuilder::default()
