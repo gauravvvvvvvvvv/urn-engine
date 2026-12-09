@@ -13,6 +13,10 @@ mod servo_backend;
 #[cfg(all(feature = "servo-backend", windows))]
 pub use servo_backend::{start_offscreen, start_windowed};
 
+/// Dispatch Servo's own content-process IPC bootstrap before initializing the host.
+#[cfg(all(windows, feature = "servo-multiprocess"))]
+pub use servo::run_content_process;
+
 /// The version of the experimental engine API.
 pub const API_VERSION: u32 = 1;
 

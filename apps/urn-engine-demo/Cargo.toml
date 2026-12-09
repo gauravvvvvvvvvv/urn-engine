@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [features]
+servo-multiprocess = ["urn-engine/servo-multiprocess"]
 brave-content-blocking = ["urn-engine/brave-content-blocking"]
 
 [target.'cfg(windows)'.dependencies]

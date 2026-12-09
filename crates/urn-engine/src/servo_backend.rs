@@ -73,6 +73,7 @@ struct ServoSession {
     next_navigation: u64,
     events: Events,
     policy: Rc<RequestPolicy>,
+    experimental_multiprocess: bool,
 }
 
 impl ServoSession {
@@ -81,6 +82,9 @@ impl ServoSession {
         surface: Rc<dyn RenderingContext>,
         window: Option<Box<dyn Any>>,
     ) -> Result<Self, EngineError> {
+        if config.experimental_multiprocess && !cfg!(feature = "servo-multiprocess") {
+            return Err(EngineError::Unsupported);
+        }
         surface
             .make_current()
             .map_err(|_| EngineError::BackendFailed("making the context current"))?;
@@ -93,6 +97,9 @@ impl ServoSession {
         let policy = Rc::new(config.policy);
         let opts = servo::Opts {
             temporary_storage: true,
+            multiprocess: config.experimental_multiprocess,
+            // Upstream Servo does not support its sandbox on Windows.
+            sandbox: false,
             ..Default::default()
         };
         let prefs = servo::Preferences {
@@ -119,6 +126,7 @@ impl ServoSession {
             next_navigation: 1,
             events,
             policy,
+            experimental_multiprocess: config.experimental_multiprocess,
         })
     }
 
@@ -148,6 +156,7 @@ impl Session for ServoSession {
             native_gpu: self._window.is_some(),
             screenshots: true,
             stop: false,
+            renderer_out_of_process: self.experimental_multiprocess,
             renderer_isolated: false,
         }
     }

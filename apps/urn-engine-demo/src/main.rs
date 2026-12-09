@@ -7,6 +7,19 @@ mod windows;
 
 #[cfg(windows)]
 fn main() -> std::process::ExitCode {
+    // Mirrors Servo's upstream multiprocess test entry point.
+    let mut args = std::env::args().skip(1);
+    if args.next().as_deref() == Some("--content-process") {
+        #[cfg(feature = "servo-multiprocess")]
+        if let Some(token) = args.next().filter(|token| !token.is_empty()) {
+            if args.next().is_none() {
+                urn_engine::run_content_process(token);
+                return std::process::ExitCode::SUCCESS;
+            }
+        }
+        eprintln!("Invalid or unsupported Servo content-process bootstrap.");
+        return std::process::ExitCode::FAILURE;
+    }
     match windows::run() {
         Ok(()) => std::process::ExitCode::SUCCESS,
         Err(error) => {

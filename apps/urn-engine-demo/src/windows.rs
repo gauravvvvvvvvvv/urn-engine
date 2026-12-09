@@ -151,6 +151,7 @@ impl Host {
         let viewport = Self::layout(&parent, &toolbar, &page)?;
         page.set_visible(true);
         let config = EngineConfig {
+            experimental_multiprocess: std::env::var_os("URN_EXPERIMENTAL_MULTIPROCESS").is_some(),
             #[cfg(feature = "brave-content-blocking")]
             content_filter_list: read_content_filters()?,
             wake: Some(Arc::new(move || {

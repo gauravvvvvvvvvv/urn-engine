@@ -169,25 +169,60 @@ fn build_demo(args: impl IntoIterator<Item = OsString>) -> Result<PathBuf, Box<d
 }
 
 fn test_engine(args: impl IntoIterator<Item = OsString>) -> Result<(), Box<dyn Error>> {
-    // Integration test executables live in target/debug/deps, not next to
-    // the staged demo. Include the ANGLE DLL directory in their loader path.
-    let executable = build_demo(std::iter::empty())?;
-    let runtime = executable
-        .parent()
-        .ok_or("demo runtime directory missing")?;
-    let current_path = env::var_os("PATH").unwrap_or_default();
-    let search_path = env::join_paths(
-        std::iter::once(runtime.to_path_buf()).chain(env::split_paths(&current_path)),
-    )?;
-    run(cargo(&[
+    // Compile the requested tests rather than a differently configured demo.
+    let args: Vec<_> = args.into_iter().collect();
+    let cargo_end = args.iter().position(|arg| arg == "--").unwrap_or(args.len());
+    let base = [
         "test",
         "--locked",
         "--workspace",
         "--features",
         "urn-engine/servo-backend",
-    ])
-    .env("PATH", search_path)
-    .args(args))
+    ];
+    let mut compile = cargo(&base)
+        .args(["--no-run", "--message-format=json-render-diagnostics"])
+        .args(&args[..cargo_end])
+        .stdout(Stdio::piped())
+        .spawn()?;
+    let mut angle = None;
+    for line in BufReader::new(compile.stdout.take().expect("Cargo stdout")).lines() {
+        let line = line?;
+        let Ok(message) = serde_json::from_str::<Value>(&line) else {
+            println!("{line}");
+            continue;
+        };
+        match message["reason"].as_str() {
+            Some("compiler-message") => {
+                if let Some(rendered) = message["message"]["rendered"].as_str() {
+                    eprint!("{rendered}");
+                }
+            }
+            Some("build-script-executed")
+                if message["package_id"].as_str().is_some_and(|id| {
+                    id.rsplit_once('#')
+                        .is_some_and(|(_, name)| name.starts_with("mozangle@"))
+                }) =>
+            {
+                angle = message["out_dir"].as_str().map(PathBuf::from);
+            }
+            _ => {}
+        }
+    }
+    let status = compile.wait()?;
+    if !status.success() {
+        return Err(format!("Cargo test compilation exited with {status}").into());
+    }
+    let runtime = angle.ok_or("Cargo reported no ANGLE build directory")?;
+    for dll in ANGLE_DLLS {
+        if !runtime.join(dll).is_file() {
+            return Err(format!("Missing ANGLE runtime {}", runtime.join(dll).display()).into());
+        }
+    }
+    let current_path = env::var_os("PATH").unwrap_or_default();
+    let search_path = env::join_paths(
+        std::iter::once(runtime).chain(env::split_paths(&current_path)),
+    )?;
+    run(cargo(&base).env("PATH", search_path).args(args))
 }
 
 fn package(args: impl IntoIterator<Item = OsString>) -> Result<(), Box<dyn Error>> {

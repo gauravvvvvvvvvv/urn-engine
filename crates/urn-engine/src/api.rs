@@ -121,6 +121,9 @@ impl RequestPolicy {
 #[derive(Default)]
 pub struct EngineConfig {
     pub policy: RequestPolicy,
+    /// Experimental content subprocesses; not a Windows security sandbox.
+    /// The executable must dispatch Servo's --content-process entry point.
+    pub experimental_multiprocess: bool,
     /// Trusted local ABP-format filter text, compiled once before Servo starts.
     /// No list is loaded and no matching engine is allocated when absent.
     #[cfg(all(windows, feature = "brave-content-blocking"))]
@@ -135,6 +138,9 @@ pub struct Capabilities {
     pub native_gpu: bool,
     pub screenshots: bool,
     pub stop: bool,
+    /// Subprocess mode selected; not an OS sandbox guarantee.
+    pub renderer_out_of_process: bool,
+    /// True only for a verified OS-enforced renderer security boundary.
     pub renderer_isolated: bool,
 }
 
