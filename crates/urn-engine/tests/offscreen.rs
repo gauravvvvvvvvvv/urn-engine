@@ -90,6 +90,7 @@ impl Fixture {
                         String::from(r#"<!doctype html><title>pending</title><script>localStorage.setItem('urn_clear','A');sessionStorage.setItem('urn_clear','A');document.title='data-'+localStorage.getItem('urn_clear')+sessionStorage.getItem('urn_clear')+(document.cookie.includes('urn_clear=A')?'A':'X');</script>"#)
                     }
                     "/data-read" => String::from(r#"<!doctype html><title>pending</title><script>document.title='data-'+(localStorage.getItem('urn_clear')||'X')+(sessionStorage.getItem('urn_clear')||'X')+(document.cookie.includes('urn_clear=A')?'A':'X');</script>"#),
+                    "/stable-state" => String::from(r#"<!doctype html><title>count-0</title><style>body,html{margin:0;width:100%;height:100%}button{width:100%;height:100%}</style><button onclick="document.title='count-'+(++window.clicks)">Increment</button><script>window.clicks=0</script>"#),
                     "/split-left" => String::from(r#"<!doctype html><title>left pending</title><style>html,body{margin:0;background:rgb(24,130,45)}</style><script>document.title='left-'+(6*7);</script>"#),
                     "/split-right" => String::from(r#"<!doctype html><title>right pending</title><style>html,body{margin:0;background:rgb(44,77,190)}</style><script>document.title='right-'+(6*7);</script>"#),
                     "/icons" => include_str!("../../../tests/fixtures/rendering/icons.html").into(),
@@ -302,6 +303,7 @@ fn real_servo_loads_blocks_paints_and_manages_views() {
     let mut session = start_offscreen(
         EngineConfig {
             policy,
+            independent_surface_limit: if std::env::var_os("URN_STABLE_SURFACE_TEST").is_some() { Some(3) } else { None },
             ..Default::default()
         },
         viewport,
@@ -499,7 +501,7 @@ fn real_servo_loads_blocks_paints_and_manages_views() {
     let right = session.create_offscreen_auxiliary(right_size).unwrap();
     assert_ne!(right, icon_view);
     assert_eq!(session.present(right), Err(EngineError::HiddenView));
-    assert!(session.create_offscreen_auxiliary(right_size).is_err());
+    if std::env::var_os("URN_STABLE_SURFACE_TEST").is_none() { assert!(session.create_offscreen_auxiliary(right_size).is_err()); }
     assert_eq!(session.show(Some(right)), Err(EngineError::InvalidView(right)));
     session.resize(icon_view, viewport).unwrap();
     session.show_auxiliary(right, true).unwrap();
@@ -547,6 +549,48 @@ fn real_servo_loads_blocks_paints_and_manages_views() {
     assert_eq!(session.present(right), Err(EngineError::InvalidView(right)));
     session.present(icon_view).unwrap();
     println!("URN_AUXILIARY_SURFACES=PASS");
+
+    if std::env::var_os("URN_STABLE_SURFACE_TEST").is_some() {
+        use urn_engine::{Input, MouseButton, Point};
+        let mut tabs=Vec::new();
+        for _ in 0..3 {
+            let id=session.create_offscreen_auxiliary(viewport).unwrap();
+            session.show_auxiliary(id,true).unwrap();
+            session.navigate(id,&fixture.url("/stable-state")).unwrap();
+            wait_for(&mut session,"stable tab initial load",|event|
+                matches!(event,Event::View{id:owner,event:ViewEvent::TitleChanged(Some(title))} if owner==id && title=="count-0"));
+            session.show_auxiliary(id,false).unwrap();
+            tabs.push(id);
+        }
+        assert!(session.create_offscreen_auxiliary(viewport).is_err());
+        let click = |session: &mut dyn Session, id| {
+            session.focus(id,true).unwrap();
+            let point=Point{x:30.0,y:30.0};
+            session.input(id,Input::PointerMoved(point)).unwrap();
+            for pressed in [true,false] {
+                session.input(id,Input::PointerButton{point,button:MouseButton::Left,pressed}).unwrap();
+            }
+        };
+        // Rotate every view through visible/hidden roles, without navigation
+        // or view recreation. Each page retains its own JS counter.
+        for count in 1..=2 {
+            for &id in tabs.iter().rev() {
+                session.resize(id,Viewport::new(280+count*20,200+count*20,1.0).unwrap()).unwrap();
+                session.show_auxiliary(id,true).unwrap();
+                session.present(id).unwrap();
+                click(&mut session,id);
+                let expected=format!("count-{count}");
+                wait_for(&mut session,"retained independent JS state",|event|
+                    matches!(event,Event::View{id:owner,event:ViewEvent::TitleChanged(Some(title))} if owner==id && title==expected));
+                session.show_auxiliary(id,false).unwrap();
+                assert_eq!(session.present(id),Err(EngineError::HiddenView));
+            }
+        }
+        for id in tabs {session.destroy_view(id).unwrap();}
+        let replacement=session.create_offscreen_auxiliary(viewport).unwrap();
+        session.destroy_view(replacement).unwrap();
+        println!("URN_STABLE_TAB_SURFACES=PASS");
+    }
 
     session.observe_requests(true).unwrap();
     session.navigate(icon_view, &fixture.url("/data-write")).unwrap();
