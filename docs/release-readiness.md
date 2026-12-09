@@ -14,9 +14,9 @@
 | Broker policy | engineering/renderer-broker-policy | Bounded authorization ledger and regression tests; not wired to OS handle duplication |
 | Native browser | urn: engineering/native-browser | Native host port, tabs, URL session, bookmarks/history, file-sink primitive, tests; no new Windows compile |
 | Profile browser | urn: engineering/profile-controls | Experimental site profile and page zoom wiring, requires profile engine ancestry/override |
-| Release audit | engineering/release-audit | 646-item tracker and inventory generator; two synthetic Python tests passed in Linux (blob f101ad9ebc476b21866c0f2c8a5dd2d8479910ea) |
+| Release audit | engineering/release-audit | 650-item tracker and inventory generator; two synthetic Python tests passed in Linux (blob f101ad9ebc476b21866c0f2c8a5dd2d8479910ea) |
 
-The [capability tracker](../architecture/capability-tracker.csv) preserves 167 historical entries and now adds 479 detailed targets. Component-level references are not assertions of implementation or complete file-level source review. The new acceptance status cells distinguish unassessed, implemented, test-written, previously verified and actually executed synthetic tests. No individual added target is credited as Windows-verified.
+The [capability tracker](../architecture/capability-tracker.csv) preserves 167 historical entries and now adds 483 detailed targets. Component-level references are not assertions of implementation or complete file-level source review. The new acceptance status cells distinguish unassessed, implemented, test-written, previously verified and actually executed synthetic tests. No individual added target is credited as Windows-verified.
 
 ## Required Muse / Windows execution sequence
 
@@ -458,3 +458,56 @@ The pinned [DevTools server](https://github.com/servo/servo/blob/4e136d8ef31b7c4
 The credential coordinator still lacks a trustworthy native typed form mutation endpoint; the page-script evaluator cannot safely substitute for a trusted committed-document service. CSS mask arithmetic is still only a test reference; no display-list/WebRender mask resource integration was made. Site-process isolation, live WebView dragging and complete private profile disposal remain open.
 
 **Release decision: NO-GO.** 646 tracked targets are not a completion percentage. No new browser-level Windows evidence, actual renderer confinement, cross-process broker certification, integrated downloads, secure form fill, CSS masking, full devtools, WPT/media compatibility or production release is claimed.
+
+
+## Original-response diagnostics and profile reuse boundary — December 10, 2026
+
+Existing Muse acceptance remains independent. No new Windows results were received. The following branches contain actual pinned upstream source transformations and host integration, rather than a new substitute network stack.
+
+| Workstream | Implementation | Compiled / tests executed | Windows verified / release ready |
+|---|---|---|---|
+| [Original fetch response metadata](https://github.com/gauravvvvvvvvvv/urn-engine/tree/engineering/response-metadata) | Guarded patch inserts an opt-in bounded metadata collector at both actual FetchTaskTarget EOF call sites; Session exposes drain and enable APIs | Three unique anchors verified against pinned source; two synthetic installer tests passed; Rust uncompiled | No / No |
+| [Native response inspector](https://github.com/gauravvvvvvvvvv/urn/tree/engineering/response-inspector) | Separate labeled process-wide response transcript, bounded host log, existing opt-in network toggle and clearing on close; feature-aware build/staged acceptance | Native 200-status test and engine 404-status/redaction fixture written; not compiled or executed | No / No |
+| [Profile-aware event-loop boundary](https://github.com/gauravvvvvvvvvv/urn-engine/tree/engineering/profile-loop-boundary) | Patch records profile class on EventLoop; partitions existing domain reuse key by private flag, checks inherited loop profile, preserves private flag on crash replacement | Sixteen anchors verified against pinned source; two synthetic installer tests passed; Rust uncompiled | No / No |
+
+Four Python patch-installer tests passed locally. Exact committed Git blobs: response-metadata/apply.py 54311cae2df7dd5109dadd9c86f241c80f72874c; profile-loop-boundary/apply.py fa1c454da3f233c46d50f1fa41d90fa3425691e5. The initial response installer test fixture had overlapping synthetic anchors; corrected before commit and both tests rerun successfully. Neither patch was compiled or applied to Muse's local vendor. Anchor verification is not Rust execution or security validation.
+
+The response collector stores origin (up to 512 characters), numeric status, decoded-body byte count if already available, and completion flag. It never copies response bodies, request headers, response headers, URL path, query, user information or status message. It holds at most 256 entries, reports dropped old entries, and the browser keeps a bounded separate transcript. Diagnostics are process-wide and can include background requests and completions from requests initiated before recording was enabled; this is deliberately not per-tab attribution. The implementation observes the existing final response object rather than diverting bytes. It does not expose a DevTools TCP listener, capture authenticated download bytes or change request delivery. Review the lock scope around the existing response body and run the actual completion gate before use. Recording is disabled by default and not offered in the temporary UI.
+
+The existing constellation groups same registered-domain event loops within a browsing-context group, in part for legacy document.domain semantics. This patch adds a separate private/public key and checks the retained event loop's profile before reusing it on the selected new-pipeline and inherited about:blank/srcdoc paths. Crash replacement reads the existing context's private flag. This is not origin-bound OS process allocation: already-spawned pipelines, auxiliary contexts, workers, redirects and committed-origin transitions still require comprehensive review and test coverage. Do not claim the private WebView or site-isolation feature is complete.
+
+### New acceptance commands after current baseline
+
+Keep the existing guarded servo-net and servo-constellation overrides and all local IPC changes. Use a reviewed isolated integration worktree with the response-metadata or profile-loop-boundary engine branch; the latter descends from response-metadata. Apply the existing profile-storage patch only if it is absent and its own preflight passes. Do not automatically replace vendor trees or reset local edits. Both new patch scripts default to dry-run, reject missing/ambiguous anchors, preserve unrelated source, and write backups when applying. A failed preflight is a blocker requiring review, not permission to loosen the anchors.
+
+```powershell
+. ./scripts/enter-windows-dev.ps1
+$env:CARGO_BUILD_JOBS = "1"
+python upstream/patches/response-metadata/apply.py --self-test
+python upstream/patches/response-metadata/apply.py --repo .
+# Only after reviewed successful dry-run:
+python upstream/patches/response-metadata/apply.py --repo . --apply
+python upstream/patches/profile-loop-boundary/apply.py --self-test
+python upstream/patches/profile-loop-boundary/apply.py --repo .
+# Only when using profile-loop-boundary and after reviewing both files:
+python upstream/patches/profile-loop-boundary/apply.py --repo . --apply
+cargo xtask test --features "persistent-profile,servo-multiprocess,brave-content-blocking,response-metadata" --test offscreen -- --nocapture
+cargo xtask test --features "persistent-profile,servo-multiprocess,brave-content-blocking,response-metadata" --test profile_persistence -- --nocapture
+```
+
+The expected new engine marker is URN_RESPONSE_METADATA=PASS: actual loopback 404 response completion, 14 decoded bytes, origin-only output and no retained diagnostics after disabling. It is not a real browser test result yet. Run the existing origin and multiprocess acceptance as well. The current profile fixture does not exercise an actual mixed public/private WebView or private crash replacement; those gates remain outstanding.
+
+Browser branch engineering/response-inspector:
+```powershell
+. ../urn-engine/scripts/enter-windows-dev.ps1
+$env:CARGO_BUILD_JOBS = "1"
+python scripts/build-preview.py --persistent-profile --response-metadata --test
+python scripts/verify-native-browser.py --exe "<exact staged urn-browser.exe>"
+```
+The staged feature manifest must include response-metadata. Expected new native smoke result: native_response_metadata. The fixture checks a real 200 response, explicit process-wide label, no URL path and clearing when recording is disabled. No network response body or secret should be exposed in the browser transcript.
+
+### Still outstanding
+
+The current metadata observer is not a response-stream download implementation. Original navigation response ownership, trusted attachment decision, bounded byte transfer and cancellation to the existing receiver remain missing. A secure autofill implementation still needs trusted committed-document/field identity and typed mutation in a confined process, not arbitrary evaluation. DevTools actor transport is not implemented; the existing listener remains disabled. CSS masking is not integrated into display-list or WebRender, live WebView reassignment is not implemented, and site-process isolation and physical renderer confinement remain unresolved. None of these gates are waived by the metadata or profile changes.
+
+**Release decision: NO-GO.** The tracker contains 650 acceptance targets, not 650 completed features. No Windows or production release certification was obtained in this batch.
