@@ -40,7 +40,7 @@ pub fn register_process_handle(
     // SAFETY: BorrowedHandle guarantees the source remains live for this call.
     let pid = unsafe { GetProcessId(source) };
     if pid == 0 {
-        return Err(WinError::from_win32());
+        return Err(WinError::from_thread());
     }
     if pid == *CURRENT_PROCESS_ID {
         return Err(WinError::new(ERROR_ACCESS_DENIED.to_hresult(),

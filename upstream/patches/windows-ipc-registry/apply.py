@@ -85,6 +85,20 @@ def main():
 
             Ok((WinHandle::new(raw_handle), server_pid))""",
         """            Ok((process_handle_for_pid(server_pid)?, server_pid))""")
+    # The replacement no longer calls an unsafe Windows API in this function.
+    s = once(s, """    fn get_pipe_server_process_handle_and_pid(&self) -> Result<(WinHandle, u32), WinError> {
+        unsafe {
+            let server_pid = self.get_pipe_server_process_id()?;
+            if server_pid == *CURRENT_PROCESS_ID {
+                return Ok((WinHandle::new(CURRENT_PROCESS_HANDLE.as_raw()), server_pid));
+            }
+
+            Ok((process_handle_for_pid(server_pid)?, server_pid))
+        }
+    }""", """    fn get_pipe_server_process_handle_and_pid(&self) -> Result<(WinHandle, u32), WinError> {
+        let server_pid = self.get_pipe_server_process_id()?;
+        Ok((process_handle_for_pid(server_pid)?, server_pid))
+    }""")
     old = """    fn oob_data(&self) -> Option<OutOfBandMessage> {
         if self.oob_len > 0 {
             let mut oob = postcard::from_bytes::<OutOfBandMessage>(self.oob_bytes())
