@@ -94,6 +94,7 @@ impl Fixture {
                     "/split-left" => String::from(r#"<!doctype html><title>left pending</title><style>html,body{margin:0;background:rgb(24,130,45)}</style><script>document.title='left-'+(6*7);</script>"#),
                     "/split-right" => String::from(r#"<!doctype html><title>right pending</title><style>html,body{margin:0;background:rgb(44,77,190)}</style><script>document.title='right-'+(6*7);</script>"#),
                     "/urn-alpha-mask" => include_str!("../../../tests/fixtures/rendering/urn-alpha-mask.html").into(),
+                    "/urn-mask-geometry" => include_str!("../../../tests/fixtures/rendering/urn-mask-geometry.html").into(),
                     "/icons" => include_str!("../../../tests/fixtures/rendering/icons.html").into(),
                     "/half.svg" => {
                         content_type = "image/svg+xml";
@@ -631,6 +632,47 @@ fn real_servo_loads_blocks_paints_and_manages_views() {
             thread::sleep(Duration::from_millis(100));
         }
         println!("URN_WEBRENDER_ALPHA_MASK_GROUP=PASS");
+    }
+
+    if std::env::var_os("URN_MASK_GEOMETRY_TEST").is_some() {
+        session.resize(icon_view, viewport).unwrap();
+        session.navigate(icon_view, &fixture.url("/urn-mask-geometry")).unwrap();
+        wait_for(&mut session, "mask geometry document", |event| {
+            matches!(event, Event::View { id, event: ViewEvent::TitleChanged(Some(title)) }
+                if id == icon_view && title == "URN mask geometry acceptance")
+        });
+        // Each nontrivial geometry has transparent/half-alpha/opaque controls.
+        // Cover's source rectangle must not be rescaled to the clipped width.
+        let samples: [(u32,u32,u8); 14] = [
+            (55,30,255), (70,30,255), (90,30,127), (110,30,0), (110,5,255),
+            (5,90,255), (30,90,127), (55,90,0), (65,90,255),
+            (5,150,255), (60,150,127), (95,150,0),
+            (50,195,0), (50,220,255),
+        ];
+        let deadline = Instant::now() + Duration::from_secs(30);
+        loop {
+            session.present(icon_view).unwrap();
+            session.request_screenshot(icon_view).unwrap();
+            let mut observed = Vec::new();
+            wait_for(&mut session, "mask geometry capture", |event| {
+                let Event::View { id, event: ViewEvent::Screenshot(result) } = event else { return false; };
+                if id != icon_view { return false; }
+                let image = result.unwrap();
+                assert_eq!((image.width,image.height),(320,240));
+                for (x,y,_) in samples {
+                    let offset = ((y * image.width + x) * 4) as usize;
+                    observed.push(<[u8;4]>::try_from(&image.rgba[offset..offset+4]).unwrap());
+                }
+                true
+            });
+            if observed.iter().zip(samples).all(|(actual, (_,_,v))| {
+                actual[0].abs_diff(255) <= 2 && actual[1].abs_diff(v) <= 2
+                    && actual[2].abs_diff(v) <= 2 && actual[3].abs_diff(255) <= 2
+            }) { break; }
+            assert!(Instant::now() < deadline, "mask geometry pixel mismatch: {observed:?}");
+            thread::sleep(Duration::from_millis(100));
+        }
+        println!("URN_WEBRENDER_MASK_GEOMETRY=PASS");
     }
 
     session.observe_requests(true).unwrap();
