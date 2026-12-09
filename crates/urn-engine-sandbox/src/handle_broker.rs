@@ -13,6 +13,7 @@ use std::time::Instant;
 use windows_sys::Win32::Foundation::{DuplicateHandle, WAIT_TIMEOUT};
 use windows_sys::Win32::Storage::FileSystem::FILE_GENERIC_READ;
 use windows_sys::Win32::System::Threading::{GetCurrentProcess, WaitForSingleObject};
+use windows_sys::Win32::System::Pipes::GetNamedPipeClientProcessId;
 
 #[derive(Debug)]
 pub enum BrokerError {
@@ -21,6 +22,7 @@ pub enum BrokerError {
     Os(io::Error),
     DeadPeer,
     Unsupported,
+    WrongPipePeer,
 }
 
 impl From<Denial> for BrokerError {
@@ -31,6 +33,19 @@ impl From<DispatchError> for BrokerError {
 }
 impl From<io::Error> for BrokerError {
     fn from(value: io::Error) -> Self { Self::Os(value) }
+}
+
+struct ProcessLease {
+    process: OwnedHandle,
+    pid: u32,
+}
+
+/// Owns the server end of a connected host-created pipe; identity is
+/// assigned by the host and cannot be supplied in the frame.
+pub struct AuthenticatedPipe {
+    handle: OwnedHandle,
+    peer: PeerId,
+    route: RouteId,
 }
 
 struct FileLease {
@@ -56,21 +71,22 @@ pub enum Reply {
 #[derive(Default)]
 pub struct HandleBroker {
     policy: RoutedBroker,
-    peers: BTreeMap<PeerId, OwnedHandle>,
+    peers: BTreeMap<PeerId, ProcessLease>,
     files: BTreeMap<ResourceId, FileLease>,
 }
 
 impl HandleBroker {
     pub fn register_launched_peer(&mut self, child: &ContentProcess) -> Result<PeerId, BrokerError> {
-        self.register_process(child.broker_process_handle()?)
+        self.register_process(child.broker_process_handle()?, child.id())
     }
 
-    fn register_process(&mut self, process: OwnedHandle) -> Result<PeerId, BrokerError> {
+    fn register_process(&mut self, process: OwnedHandle, pid: u32) -> Result<PeerId, BrokerError> {
+        if pid == 0 { return Err(BrokerError::DeadPeer); }
         if unsafe { WaitForSingleObject(process.as_raw_handle(), 0) } != WAIT_TIMEOUT {
             return Err(BrokerError::DeadPeer);
         }
         let peer = self.policy.register_peer()?;
-        self.peers.insert(peer, process);
+        self.peers.insert(peer, ProcessLease { process, pid });
         Ok(peer)
     }
 
@@ -95,17 +111,49 @@ impl HandleBroker {
         Ok(self.policy.register_route(sender, receiver)?)
     }
 
-    fn live(&self, peer: PeerId) -> Result<&OwnedHandle, BrokerError> {
+    fn live(&self, peer: PeerId) -> Result<&ProcessLease, BrokerError> {
         let process = self.peers.get(&peer).ok_or(BrokerError::DeadPeer)?;
-        if unsafe { WaitForSingleObject(process.as_raw_handle(), 0) } != WAIT_TIMEOUT {
+        if unsafe { WaitForSingleObject(process.process.as_raw_handle(), 0) } != WAIT_TIMEOUT {
             return Err(BrokerError::DeadPeer);
         }
         Ok(process)
     }
 
+    fn verify_pipe(&self, pipe: &OwnedHandle, peer: PeerId) -> Result<(), BrokerError> {
+        let lease = self.live(peer)?;
+        let mut actual = 0;
+        if unsafe { GetNamedPipeClientProcessId(pipe.as_raw_handle(), &mut actual) } == 0 {
+            return Err(io::Error::last_os_error().into());
+        }
+        // Recheck the retained exact process after the kernel query. PID
+        // reuse cannot identify a different process while this one is alive.
+        self.live(peer)?;
+        if actual != lease.pid { return Err(BrokerError::WrongPipePeer); }
+        Ok(())
+    }
+
+    /// Server must have been created by the trusted host with a restrictive
+    /// DACL and PIPE_REJECT_REMOTE_CLIENTS. Call only after connection.
+    /// Never accept a pipe handle or route identifier from renderer data.
+    pub fn bind_connected_pipe(&self, handle: OwnedHandle, peer: PeerId, route: RouteId)
+        -> Result<AuthenticatedPipe, BrokerError>
+    {
+        self.verify_pipe(&handle, peer)?;
+        Ok(AuthenticatedPipe { handle, peer, route })
+    }
+
+    /// Called by a bounded transport worker after reading one complete frame
+    /// from this same connected pipe. This does not itself do blocking I/O.
+    pub fn dispatch_from_pipe(&mut self, endpoint: &AuthenticatedPipe, frame: &[u8], now: Instant)
+        -> Result<Reply, BrokerError>
+    {
+        self.verify_pipe(&endpoint.handle, endpoint.peer)?;
+        self.dispatch(endpoint.peer, endpoint.route, frame, now)
+    }
+
     /// The authenticated transport must supply both peer and route. The
     /// frame cannot contain a source HANDLE, a PID or a target HANDLE.
-    pub fn dispatch(&mut self, peer: PeerId, route: RouteId, frame: &[u8], now: Instant) -> Result<Reply, BrokerError> {
+    fn dispatch(&mut self, peer: PeerId, route: RouteId, frame: &[u8], now: Instant) -> Result<Reply, BrokerError> {
         self.live(peer)?;
         match self.policy.dispatch(peer, route, frame, now)? {
             Dispatch::Ticket(ticket) => Ok(Reply::Ticket(ticket)),
@@ -123,7 +171,7 @@ impl HandleBroker {
                 let mut remote = std::ptr::null_mut();
                 let result = unsafe {
                     DuplicateHandle(GetCurrentProcess(), lease.file.as_raw_handle(),
-                        destination.as_raw_handle(), &mut remote, FILE_GENERIC_READ, 0, 0)
+                        destination.process.as_raw_handle(), &mut remote, FILE_GENERIC_READ, 0, 0)
                 };
                 if result == 0 { return Err(io::Error::last_os_error().into()); }
                 Ok(Reply::ReadHandle(RemoteReadHandle(remote as usize)))
@@ -163,14 +211,23 @@ mod tests {
     }
 
     #[test]
+    fn non_pipe_handles_cannot_authenticate() {
+        let mut broker = HandleBroker::default();
+        let a = broker.register_process(self_process(), std::process::id()).unwrap();
+        let b = broker.register_process(self_process(), std::process::id()).unwrap();
+        let route = broker.register_route(a,b).unwrap();
+        assert!(broker.bind_connected_pipe(self_process(), a, route).is_err());
+    }
+
+    #[test]
     fn actual_readonly_handle_and_one_use_ticket() {
         let root=tempfile::tempdir().unwrap();
         let path=root.path().join("synthetic");
         std::fs::write(&path,b"read-only").unwrap();
         let mut broker=HandleBroker::default();
         // Synthetic self-process test: two logical peers, no OS isolation claim.
-        let a=broker.register_process(self_process()).unwrap();
-        let b=broker.register_process(self_process()).unwrap();
+        let a=broker.register_process(self_process(), std::process::id()).unwrap();
+        let b=broker.register_process(self_process(), std::process::id()).unwrap();
         let route=broker.register_route(a,b).unwrap();
         let resource=broker.register_read_file(a,&path).unwrap();
         let now=Instant::now();
