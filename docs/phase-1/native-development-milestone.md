@@ -15,8 +15,7 @@ The consolidated local batch at source revision b7d731f (with installed source a
 Run in the existing compiler shell:
 ```powershell
 cargo fmt --all
-cargo xtask test --features servo-multiprocess,brave-content-blocking -- --nocapture
-python scripts/verify-native-preview.py
+python upstream/patches/phase1-acceptance/verify.py --repo . --stress --native-preview
 ```
 
 For a manual native input check, open the fixture directory using a loopback HTTP server:
@@ -43,3 +42,5 @@ The new source is not Windows-compiled here. No dependency additions or changes 
 ### Rendering follow-up
 
 The pinned layout engine already reuses Stylo and WebRender, but the CSS mask-image paint path is absent. WebRender exposes an image-mask clipping API; adding a compliant path requires the computed mask layers, resource and SVG resolution, mask geometry and alpha/luminance compositing. Do not treat ordinary rectangular clipping or a changed screenshot expectation as CSS masking support. Continue with a targeted upstream-compatible layout patch after the native verification.
+
+The consolidated verifier now distinguishes the fresh-view crash-recovery result from same-tab recovery, and native preview controls from physical input and complete release packaging. Use `--audit` to include the existing dependency audit; its failures remain visible. The new changes are not yet compiled or tested on the user's workstation.

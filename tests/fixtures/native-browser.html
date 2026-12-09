@@ -18,9 +18,9 @@ label{display:block;margin:18px 0}output{display:block;margin:12px 0}
 <div class="space"></div><p id="bottom">Bottom of the page.</p>
 </main>
 <script>
-const name = location.pathname === '/b' ? 'B' : 'A';
-document.getElementById('page').textContent = 'Page ' + name;
-document.title = 'URN Native ' + name;
+const pageName = location.pathname === '/b' ? 'B' : 'A';
+document.getElementById('page').textContent = 'Page ' + pageName;
+document.title = 'URN Native ' + pageName;
 const input = document.getElementById('text');
 input.addEventListener('input', () => document.getElementById('echo').textContent = input.value);
 let clicks = 0;
