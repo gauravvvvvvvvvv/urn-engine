@@ -87,8 +87,7 @@ impl ServoSession {
         STARTED.set(()).map_err(|_| EngineError::BackendBusy)?;
         #[cfg(feature = "brave-content-blocking")]
         if let Some(list) = config.content_filter_list {
-            servo_net::urn_content_blocking::install(list)
-                .map_err(EngineError::BackendFailed)?;
+            servo_net::urn_content_blocking::install(list).map_err(EngineError::BackendFailed)?;
         }
         let events = Events::default();
         let policy = Rc::new(config.policy);

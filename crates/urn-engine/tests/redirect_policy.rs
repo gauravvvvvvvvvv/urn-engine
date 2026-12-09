@@ -129,8 +129,16 @@ Promise.allSettled([
 }});
 </script>"#,
             denied_url.expect("allowed fixture must have denied URL"),
-            if cfg!(feature = "brave-content-blocking") { "rejected" } else { "fulfilled" },
-            if cfg!(feature = "brave-content-blocking") { "rejected" } else { "fulfilled" },
+            if cfg!(feature = "brave-content-blocking") {
+                "rejected"
+            } else {
+                "fulfilled"
+            },
+            if cfg!(feature = "brave-content-blocking") {
+                "rejected"
+            } else {
+                "fulfilled"
+            },
         ),
         "/allow" => {
             location = Some("/ok");
@@ -259,7 +267,11 @@ fn actual_redirect_targets_are_checked() {
     assert_eq!(allowed.count("/urn-ad-allowed"), 1);
     assert_eq!(
         allowed.count("/urn-ad"),
-        if cfg!(feature = "brave-content-blocking") { 0 } else { 2 },
+        if cfg!(feature = "brave-content-blocking") {
+            0
+        } else {
+            2
+        },
         "blocked content must never reach the HTTP fixture",
     );
     assert_eq!(
