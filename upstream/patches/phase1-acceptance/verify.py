@@ -15,10 +15,13 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", required=True, type=Path)
     parser.add_argument("--stress", action="store_true")
+    parser.add_argument("--jobs", type=int, default=1, help="Limit concurrent Cargo builds; default 1 for Windows memory pressure")
     parser.add_argument("--audit", action="store_true")
     parser.add_argument("--skip-native-build", action="store_true")
     parser.add_argument("--native-preview", action="store_true", help="Build, stage and smoke-test the native browser from its preview directory")
     args = parser.parse_args()
+    if args.jobs < 1:
+        parser.error("--jobs must be positive")
     if args.skip_native_build and args.native_preview:
         parser.error('--native-preview builds the native host and conflicts with --skip-native-build')
     root = args.repo.resolve()
@@ -31,6 +34,7 @@ def main():
         "revision": subprocess.check_output(["git","rev-parse","HEAD"], cwd=root,text=True).strip(),
         "lock_sha256": hashlib.sha256((root/"Cargo.lock").read_bytes()).hexdigest(),
         "stress_requested": args.stress,
+        "cargo_build_jobs": args.jobs,
         "native_preview_requested": args.native_preview,
         "dirty_checkout": bool(subprocess.check_output(["git","status","--porcelain"], cwd=root).strip()),
         "results": [],
@@ -43,6 +47,9 @@ def main():
         "phase1_release_ready": False,
     }
     env = os.environ.copy()
+    # Limit nested cargo invocations as well as direct test builds. No changes
+    # to the user toolchain, target directory, profiles or cached artifacts.
+    env["CARGO_BUILD_JOBS"] = str(args.jobs)
     env.pop("URN_REQUIRE_CSS_MASK", None)
     env.pop("URN_ENGINE_STRESS", None)
     def run(name, command, extra=None):
@@ -91,7 +98,7 @@ def main():
         elif not engine_ok:
             report["gates"]["live_renderer_crash_recovery"] = "not_verified_engine_test_failed"
         report["gates"]["css_masking"] = ("passed" if "URN_CSS_MASK_GATE=PASS" in logs
-            and "URN_CSS_MASK_GATE=FAIL" not in logs else "blocked")
+            and "URN_CSS_MASK_GATE=FAIL" not in logs else ("blocked" if "URN_CSS_MASK_GATE=FAIL" in logs else "not_run"))
         report["gates"]["multiprocess_policy"] = ("passed" if
             "multiprocess_redirect_and_content_policy: passed" in logs else "missing_evidence")
         if not engine_ok or report["gates"]["multiprocess_policy"] != "passed":
