@@ -130,6 +130,19 @@ impl ContentProcess {
         })
     }
 
+    /// Broker retains a reference to this exact launched process object,
+    /// never opens a process using a PID supplied by content.
+    pub(crate) fn broker_process_handle(&self) -> io::Result<OwnedHandle> {
+        use windows_sys::Win32::Foundation::DuplicateHandle;
+        let mut result = std::ptr::null_mut();
+        let current = unsafe { GetCurrentProcess() };
+        // SYNCHRONIZE (0x00100000) permits liveness checks; PROCESS_DUP_HANDLE
+        // is held only by the trusted broker, never transferred to a child.
+        ok(unsafe { DuplicateHandle(current, self.process.as_raw_handle(), current,
+            &mut result, PROCESS_DUP_HANDLE | 0x0010_0000, 0, 0) })?;
+        Ok(unsafe { OwnedHandle::from_raw_handle(result) })
+    }
+
     pub fn id(&self) -> u32 {
         self.pid
     }
