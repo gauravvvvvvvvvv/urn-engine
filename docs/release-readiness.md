@@ -14,9 +14,9 @@
 | Broker policy | engineering/renderer-broker-policy | Bounded authorization ledger and regression tests; not wired to OS handle duplication |
 | Native browser | urn: engineering/native-browser | Native host port, tabs, URL session, bookmarks/history, file-sink primitive, tests; no new Windows compile |
 | Profile browser | urn: engineering/profile-controls | Experimental site profile and page zoom wiring, requires profile engine ancestry/override |
-| Release audit | engineering/release-audit | 633-item tracker and inventory generator; two synthetic Python tests passed in Linux (blob f101ad9ebc476b21866c0f2c8a5dd2d8479910ea) |
+| Release audit | engineering/release-audit | 641-item tracker and inventory generator; two synthetic Python tests passed in Linux (blob f101ad9ebc476b21866c0f2c8a5dd2d8479910ea) |
 
-The [capability tracker](../architecture/capability-tracker.csv) preserves 167 historical entries and now adds 466 detailed targets. Component-level references are not assertions of implementation or complete file-level source review. The new acceptance status cells distinguish unassessed, implemented, test-written, previously verified and actually executed synthetic tests. No individual added target is credited as Windows-verified.
+The [capability tracker](../architecture/capability-tracker.csv) preserves 167 historical entries and now adds 474 detailed targets. Component-level references are not assertions of implementation or complete file-level source review. The new acceptance status cells distinguish unassessed, implemented, test-written, previously verified and actually executed synthetic tests. No individual added target is credited as Windows-verified.
 
 ## Required Muse / Windows execution sequence
 
@@ -314,3 +314,89 @@ The verifier accepts a canonical JSON manifest with format, channel, platform, s
 - Phase 5: New endurance and signature-verification tools passed synthetic tests only. Real matched resource/performance runs, battery optimization, production installer, signed update deployment, publication and full license/advisory review remain open.
 
 **NO-GO remains the release decision.** The 633-row tracker records evidence level, not percentage completion. No untrusted browsing or production publication approval is implied.
+
+
+## Further integration batch — December 10, 2026
+
+The existing Muse run remains independent; no current Windows evidence has been received. New branch heads retain the previous development baseline and separate unverified experiments. Main was not modified.
+
+| Workstream | Implementation evidence | Compilation / test execution | Windows-verified / release-ready |
+|---|---|---|---|
+| [DOM outline engine](https://github.com/gauravvvvvvvvvv/urn-engine/tree/engineering/dom-outline) | Fixed Servo evaluation callback, bounded tag-only outline and host validation, correlated request IDs | Rust unit and actual Servo acceptance written, not compiled/run | No / No |
+| [Inspector and layout browser](https://github.com/gauravvvvvvvvvv/urn/tree/engineering/inspector-and-layout) | Native DOM outline command, 25–75% adjustable pane geometry, copy active URL to right | Rust/native tests written, not executed | No / No |
+| [Profile/DOM integration](https://github.com/gauravvvvvvvvvv/urn-engine/tree/engineering/profile-dom-integration) and [profile inspector browser](https://github.com/gauravvvvvvvvvv/urn/tree/engineering/profile-inspector) | Ported persistent profile storage API/guarded override/test and engine zoom support onto combined source, normal-host selection, temporary host refuses normal profile, dedicated TEMP/TMP root | Rust and native cleanup acceptance written; no integrated build | No / No |
+| [Typed autofill coordinator](https://github.com/gauravvvvvvvvvv/urn/tree/engineering/credential-vault) | Test-only vault-to-typed-port control flow, exact origin, document/form/field IDs, explicit consent and repeated checks | Mock-port tests written; no compilation or actual form mutation | No / No |
+| [Download stream receiver](https://github.com/gauravvvvvvvvvv/urn/tree/engineering/download-stream-receiver) | Test-only original-response stream receiver, ordered offset/byte/stream caps, cancel and trusted EOF, Windows zone marker before hard-link publication | Rust and Windows ADS tests written; no actual response connection | No / No |
+| [Mask reference](https://github.com/gauravvvvvvvvvv/urn-engine/tree/engineering/mask-reference) | Test-only coverage/composition arithmetic; opt-in real compositor fixture/pixel gate | Rust tests written; no actual GPU/compositor execution | No / No |
+| [Signed preview installation](https://github.com/gauravvvvvvvvvv/urn/tree/engineering/signed-update-verification) | Existing signature verification integrated with checksum installer, exclusive lock, persisted sequence reservation and no activation | 3 synthetic Python/OpenSSL tests executed and passed in Linux | No / No |
+
+The exact tested signed-installer blob is 96ee1464f5a13a1102aa21e59088a3f53c02d265. Its dependency files matched the previously tested blobs: pack-preview.py dee7c34e7e278eefdc0608107efca5f0ed2da202; install-preview.py f6a8b06c9f00581a2c3474f00e41fc4c4f08634d; verify-update.py 26bb352510d1772925f752918ec60c6164501c45. Synthetic private keys existed only in temporary test directories and were not committed. Rust compiler and Windows runtime are unavailable in this session. No new real browser result, compilation, performance improvement or security certification is claimed.
+
+### New local acceptance
+
+Preserve the existing working trees, local IPC overrides and warm target. The profile-dom-integration branch carries forward profile-indexeddb source changes without merging its original commit ancestry; compare the ported files against existing local changes. Do not reapply an already installed vendor patch or overwrite a dirty tree. The browser build helper checks the sibling engine revision and vendor paths, but the browser root Cargo manifest also needs a reviewed servo-storage patch pointing to the same local vendor directory. Inspect its Cargo.lock delta, and only use --refresh-lock if reconciliation is required. No hosted CI is needed.
+
+Engine profile and inspector acceptance (in a compatible reviewed engine checkout):
+
+```powershell
+. ./scripts/enter-windows-dev.ps1
+$env:CARGO_BUILD_JOBS = "1"
+python upstream/patches/profile-isolation/apply.py --repo .
+# Only if the dry run confirms the storage override is absent and correct:
+python upstream/patches/profile-isolation/apply.py --repo . --apply
+cargo fmt --all
+cargo xtask test --features "persistent-profile,servo-multiprocess,brave-content-blocking" --test offscreen -- --nocapture
+cargo xtask test --features "persistent-profile,servo-multiprocess,brave-content-blocking" --test profile_persistence -- --nocapture
+```
+
+Expected extra marker: URN_DOM_OUTLINE=PASS, in addition to prior auxiliary surface and Web Storage tests. The profile test requires committed cookies, localStorage and IndexedDB across independent host processes, and temporary reset. Browser profile-inspector requires the corresponding engine minimum revision from engine.lock.
+
+```powershell
+. ../urn-engine/scripts/enter-windows-dev.ps1
+$env:CARGO_BUILD_JOBS = "1"
+python scripts/build-preview.py --persistent-profile --test
+python scripts/verify-native-browser.py --exe "<exact staged urn-browser.exe>"
+```
+
+Use only a new synthetic dedicated profile directory for manual normal-profile navigation. The temporary-host fixture creates an isolated parent directory, supplies TEMP/TMP, and requires it to be empty after graceful exit. The new host sets its own TEMP/TMP before Servo initializes and removes only the root it created. This does not guarantee all storage is located inside the root, cleanup after a crash, secure erasure, or anonymity. The cleanup returns failure if the root cannot be removed. Site isolation and protected OS profile boundaries are not established. The normal profile feature requires the storage override to preserve separate public/private service directories.
+
+The DOM outline calls pinned [WebView::evaluate_javascript](https://github.com/servo/servo/blob/4e136d8ef31b7c4748fbfac606ca463f3efd7537/components/servo/webview.rs) with fixed source. The result is limited and validated; page-controlled JavaScript can spoof it, delay it or otherwise interfere. It is not a privileged DOM actor and never serves as trusted autofill metadata. No network response inspector or JS debugger was implemented. Split controls change the left width in five-percentage-point steps and copy the selected tab URL; they do not drag a divider or move a live WebView, its navigation history, form contents or renderer state.
+
+### Credential delivery and original-response downloads
+
+Run the isolated tests on their own compatible browser branches. Do not enable real credentials or real external downloads in the current preview.
+
+```powershell
+# credential-vault branch
+cargo test -p urn-browser --locked fill_coordinator_tests -- --nocapture
+# download-stream-receiver branch
+cargo test -p urn-browser --locked download_receiver -- --nocapture
+cargo test -p urn-browser --locked download_sink -- --nocapture
+```
+
+The credential coordinator invokes a native-host-supplied confirmation function, validates exact HTTPS origin and form/field identities before reading, rechecks after reading, and delivers a typed secret to a trusted port that must atomically revalidate at mutation. Only a synthetic port is implemented. Actual Servo trusted document/field IDs, a confined transport, typed form mutation and real native user-consent integration remain missing. A filled normal input is visible to authorized page script; the safety claim is that credentials are not interpolated into executable page source, logged or exposed to unrelated origins. Renderer confinement remains a prerequisite.
+
+The download receiver is implemented on a separate test-only branch. It accepts only host-approved streams, rejects partial HTTP 206 until range resume is deliberately implemented, verifies sequential offsets, chunk size, declared decoded length (when known), trusted EOF and byte budget, cancels failed streams, and marks the staged file with the Internet-zone ADS before no-replace publication. Actual NTFS hard-link/ADS behavior, Windows Attachment Manager policy, scanning and file-picker consent remain unverified.
+
+Exact pinned Servo API boundary: [WebResourceLoad / InterceptedWebResourceLoad](https://github.com/servo/servo/blob/4e136d8ef31b7c4748fbfac606ca463f3efd7537/components/servo/webview_delegate.rs) can replace the incoming response; it does not expose the original response body. The original fetch task uses [FetchTaskTarget and FetchResponseMsg](https://github.com/servo/servo/blob/4e136d8ef31b7c4748fbfac606ca463f3efd7537/components/shared/net/lib.rs) with process_response, process_response_chunk and process_response_eof. The required upstream change is a trusted navigation/attachment decision at response headers, routing the SAME original fetch task to a bounded host-approved consumer instead of its normal content consumer, propagating cancellation and trusted EOF, with resource IDs bound to a committed view and no renderer-selected paths. Do not treat InterceptedWebResourceLoad.send_body_data as received bytes or re-fetch authenticated requests through a separate HTTP client. This batch supplies the host consumer but does not patch the upstream routing.
+
+### CSS mask reference and real compositor acceptance
+
+On the mask-reference branch after the guarded storage override is verified:
+
+```powershell
+cargo test --locked -p urn-engine mask_reference --lib -- --nocapture
+$env:URN_REQUIRE_MASK_COMPOSITOR = "1"
+cargo xtask test --features "persistent-profile,servo-multiprocess,brave-content-blocking" --test offscreen -- --nocapture
+Remove-Item Env:URN_REQUIRE_MASK_COMPOSITOR
+```
+
+Reference code evaluates alpha/luminance coverage and directional Porter-Duff layer operations, applying mask coverage once to a premultiplied isolated group. It does not resolve actual CSS images, tiling, SVG, color spaces, layout or GPU resources. The new opt-in pixel gate checks distinct alpha/luminance behavior, add/subtract/intersect/exclude and group opacity using real rendered content. Expected marker for a complete implementation is URN_MASK_COMPOSITOR=PASS; current baseline is expected to fail because the compositor integration is absent. Do not weaken the gate or count reference arithmetic as a browser implementation.
+
+### Signed installation and ceremony
+
+Use the [update trust and key ceremony notes](https://github.com/gauravvvvvvvvvv/urn/blob/engineering/signed-update-verification/docs/update-key-ceremony.md). Three synthetic tests were executed locally. The installer takes a previously approved publisher fingerprint, verifies the preview channel signature and package, reserves a monotonic sequence in the trusted install directory, then rechecks the archive during side-by-side installation. Existing locks block; failed extraction burns the sequence intentionally. It does not launch a binary, update the active version, install stable, or supply a production key. Protected Windows state/ACL, crash durability, metadata expiry/freeze resistance, root rotation/revocation, signed production installer and publishing require independent review. No production key ceremony was executed.
+
+### Release decision
+
+**NO-GO.** The tracker now contains 641 acceptance targets. Source-level improvements and three executed synthetic installer tests do not establish daily-driver readiness. Actual Windows confinement, authenticated OS handle brokering, site process isolation and real crash recovery remain open. The integrated download and autofill endpoints, privileged DOM/network debugger, true drag divider/tab transfer, actual CSS mask compositor, verified WPT/media/codec compatibility, Windows profile cleanup, real performance/endurance results and production installer/publication remain unresolved. No untrusted browsing or public release is approved.
