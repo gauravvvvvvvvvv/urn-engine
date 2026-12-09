@@ -98,6 +98,9 @@ impl ServoSession {
         let opts = servo::Opts {
             temporary_storage: true,
             multiprocess: config.experimental_multiprocess,
+            // Servo's default hard_fail is true for test runners. A multiprocess
+            // browser host must use its existing crash-page recovery instead.
+            hard_fail: !config.experimental_multiprocess,
             // Upstream Servo does not support its sandbox on Windows.
             sandbox: false,
             ..Default::default()
