@@ -74,6 +74,8 @@ struct ServoSession {
     // Drop WebViews before Servo, and destroy the surface before its native window.
     views: BTreeMap<ViewId, (WebView, Viewport)>,
     servo: Servo,
+    #[cfg(feature = "local-debugger")]
+    debugger: Option<crate::debugger::LocalDebugger>,
     surface: Rc<dyn RenderingContext>,
     _window: Option<Box<dyn Any>>,
     auxiliary: BTreeMap<ViewId, AuxiliarySurface>,
@@ -99,6 +101,10 @@ impl ServoSession {
             return Err(EngineError::Unsupported);
         }
         if config.persistent_profile.is_some() && !cfg!(feature = "persistent-profile") {
+            return Err(EngineError::Unsupported);
+        }
+        #[cfg(feature = "local-debugger")]
+        if config.local_debugger_confirmed && (config.persistent_profile.is_some() || config.experimental_multiprocess) {
             return Err(EngineError::Unsupported);
         }
         let profile = config.persistent_profile.as_deref().map(ProfileDirectory::open).transpose()
@@ -128,11 +134,15 @@ impl ServoSession {
             network_local_directory_listing_enabled: false,
             ..Default::default()
         };
-        let servo = ServoBuilder::default()
+        let builder = ServoBuilder::default()
             .opts(opts)
             .preferences(prefs)
-            .event_loop_waker(Box::new(Waker(config.wake)))
-            .build();
+            .event_loop_waker(Box::new(Waker(config.wake)));
+        #[cfg(feature = "local-debugger")]
+        let (builder, debugger) = if let Some((client, endpoint)) = servo::local_devtools_pair(config.local_debugger_confirmed) {
+            (builder.local_devtools(endpoint), Some(crate::debugger::LocalDebugger::new(client)))
+        } else { (builder, None) };
+        let servo = builder.build();
         servo.set_delegate(Rc::new(EngineDelegate {
             events: events.clone(),
             policy: policy.clone(),
@@ -140,6 +150,8 @@ impl ServoSession {
         Ok(Self {
             views: BTreeMap::new(),
             servo,
+            #[cfg(feature = "local-debugger")]
+            debugger,
             surface,
             _window: window,
             auxiliary: BTreeMap::new(),
@@ -202,6 +214,22 @@ impl ServoSession {
 }
 
 impl Session for ServoSession {
+    #[cfg(feature = "local-debugger")]
+    fn debugger_action(&mut self, action:crate::DebugAction)->Result<(),EngineError>{
+        self.debugger.as_mut().ok_or(EngineError::Unsupported)?.action(action).map_err(EngineError::BackendFailed)
+    }
+    #[cfg(feature = "local-debugger")]
+    fn debugger_breakpoint(&mut self, source:&str,line:u32,column:u32,remove:bool)->Result<(),EngineError>{
+        self.debugger.as_mut().ok_or(EngineError::Unsupported)?.breakpoint(source,line,column,remove).map_err(EngineError::BackendFailed)
+    }
+    #[cfg(feature = "local-debugger")]
+    fn debugger_poll(&mut self)->Result<Option<serde_json::Value>,EngineError>{
+        self.debugger.as_mut().ok_or(EngineError::Unsupported)?.poll().map_err(EngineError::BackendFailed)
+    }
+    #[cfg(feature = "local-debugger")]
+    fn debugger_revoke(&mut self){
+        if let Some(debugger)=self.debugger.take(){debugger.revoke();}
+    }
     fn capabilities(&self) -> Capabilities {
         Capabilities {
             native_gpu: self._window.is_some(),
