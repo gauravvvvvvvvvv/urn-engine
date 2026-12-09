@@ -13,6 +13,7 @@ import unittest
 PIN = '4e136d8ef31b7c4748fbfac606ca463f3efd7537'
 PATHS = {('servo-devtools', 'protocol.rs'): 'components/devtools/protocol.rs',
          ('servo-devtools', 'lib.rs'): 'components/devtools/lib.rs',
+         ('servo-devtools', 'actor.rs'): 'components/devtools/actor.rs',
          ('servo', 'servo.rs'): 'components/servo/servo.rs',
          ('servo', 'lib.rs'): 'components/servo/lib.rs'}
 
