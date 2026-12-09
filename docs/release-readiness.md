@@ -723,3 +723,69 @@ Repeat the --shard-dir option for every planned shard. The script checks existin
 Arbitrary background-tab/painter migration remains blocked by the pinned painter-bound WebView identity; previous active-surface side swapping is a separate feature. Native debugger UI and breakpoint/pause/resume/step verification, trusted document-bound typed autofill, actual CSS mask display-list/WebRender integration, origin-aware OS-enforced site isolation, and exclusive original download response ownership remain unfinished. Production distribution, actual WPT execution and Windows acceptance remain outstanding. No production key was generated, no release was published, and main remains unchanged.
 
 **Release decision: NO-GO.** 660 acceptance targets, not completed capabilities. Four Python tooling tests passed in this batch; no new Rust build or Windows runtime evidence was obtained.
+
+
+## Local debugger frontend and WPT pipeline composition — December 10, 2026
+
+No new Muse Windows acceptance evidence was supplied. The earlier acceptance baseline remains independent; main was not changed.
+
+| Workstream | Implementation | Compilation / test execution | Windows verified / release-ready |
+|---|---|---|---|
+| [Typed local debugger client](https://github.com/gauravvvvvvvvvv/urn-engine/tree/engineering/local-debugger-client) | Engine feature forwards Servo devtools, consumes the prior local endpoint, discovers tab/target/watcher/breakpoint actors, enumerates sources, sends typed breakpoint/interrupt/resume/step messages and tracks final replies/deadlines | Two Rust frontend tests written; Rust not compiled or executed | No / No |
+| [Native synthetic debugger](https://github.com/gauravvvvvvvvvv/urn/tree/engineering/native-debugger-fixture) | Separate Win32 example with explicit consent, fixed loopback page and native buttons for debugger operations; heartbeat and event status; actual script acceptance code | Rust example and actual breakpoint, step, interrupt and resume gate written, not compiled/run | No / No |
+| [WPT full evidence pipeline](../scripts/test-wpt-pipeline.py) | Run all four existing CLI stages using a synthetic committed runner and two distinct synthetic binaries; verify coverage, improvement reporting, rejection of mixed and tampered receipts | One new integration test passed; twelve individual existing regression tests rerun and passed | Tooling only / No |
+
+Thirteen Python tests were executed in Linux in this batch (one new integration test and twelve existing tests). The exact tested Git blobs were verified against the release-audit branch:
+- wpt-shards.py: 787923a87c6bce8f84e66139fb2f0fe116740598 (3 tests)
+- run-wpt-shard.py: 230ed2f30dfd49639b177b2508a02c85b3faa050 (3 tests)
+- aggregate-wpt-evidence.py: fb07d40e0361d837d36a403902178098bd62e8d1 (4 tests)
+- compare-wpt.py: 93b6c759b85f074bea98018ed8e852e735572266 (2 tests)
+- test-wpt-pipeline.py: 3c53b5fa943f2bff9333d32da1a7b2f1f6ff5329 (1 test).
+
+The comparison script was absent from release-audit when checking the actual pipeline; the previously tested implementation was copied onto this branch and its blob verified. The test launches the actual four Python CLIs and a synthetic mach subprocess with synthetic output; no Servo or URN executable is used. No WPT pass rate or performance improvement is claimed.
+
+### Local debugger integration
+
+The engine local-debugger feature is nondefault. It requires the previously reviewed local-actor-transport changes in the exact Servo and servo-devtools sources. The engine now selects the local builder endpoint only upon trusted embedder confirmation, explicitly disables the remote preference, refuses persistent-profile or multiprocess mode in this experiment, exposes typed operations and nonblocking packet polling, and revokes on error/deadline. Actor IDs are obtained from the existing root/tab/watcher discovery replies rather than renderer-supplied parameters. Breakpoints must use an enumerated source URL and positive line. Final command acknowledgements are tracked separately from event packets. The frontend is only a single-tab synthetic experiment: actor identity/lifecycle across navigation, paused script shutdown, residual privileged data retention, and production target authorization remain unverified. The engine API can expose privileged actor content to its trusted caller; do not log it or enable this feature for arbitrary web pages.
+
+The browser example is separate from normal browsing. It accepts no arbitrary URL or real profile. Interactive mode displays a native confirmation before constructing the local actor pair, then opens a standalone native controls window over an offscreen fixture that serves a fixed script on a random loopback HTTP port. The HTTP fixture is not a debugger socket. Its --self-test mode is explicitly synthetic and does not display the interactive consent prompt. It requests actual source discovery, attach, a breakpoint on script.js line 3, real breakpoint pause and stopped JavaScript heartbeat, step over with an actual step-pause event, breakpoint removal, resume heartbeat progression, interrupt and another stopped/resumed heartbeat. The test deliberately rejects mere attach pseudo-pause and resume acknowledgements. The marker URN_LOCAL_DEBUGGER_ACTUAL_PAUSE_STEP_RESUME=PASS is expected only after actual execution; it has never been observed. The precise upstream step and breakpoint event shapes, timing, actor initialization and paused-session teardown require runtime verification. Step in and step out have typed controls but no separate real execution acceptance in this batch. Native controls are not integrated into the normal browser.
+
+### Acceptance commands
+
+Do not change the active Muse worktree or silently regenerate dependencies. The current Cargo.lock does not include the complete devtools graph, and the local Servo override must point to the reviewed patched servo and servo-devtools crates. Reconcile source overrides with the prior profile, IPC and network changes in an isolated integration worktree. First apply and compile the local-actor-transport patch against the pristine pinned checkout as in the earlier report. Use the resulting reviewed overrides in both engine and browser manifests, review the lock delta, then run:
+
+```powershell
+# engine engineering/local-debugger-client
+. ./scripts/enter-windows-dev.ps1
+$env:CARGO_BUILD_JOBS = "1"
+cargo test -p urn-engine --features local-debugger --lib debugger -- --nocapture
+# browser engineering/native-debugger-fixture, sibling engine at least a7adb1b1addddf56ad340ceb6ab801a78e100299
+. ../urn-engine/scripts/enter-windows-dev.ps1
+cargo build -p urn-browser --features local-debugger --example local_debugger
+# Run exact built example in a disposable synthetic Windows test environment with an external process timeout.
+& "<exact built local_debugger.exe>" --self-test
+# Only after successful synthetic gate, manually exercise the native controls:
+& "<exact built local_debugger.exe>"
+```
+
+Do not fall back to the upstream TCP listener. A hung paused script on teardown is a failing gate; terminate only the disposable test process using the external timeout and record the failure. Do not use accounts or untrusted pages. No Rust compiler or prepared Windows toolchain was available in this session, so compilation and all native/actor tests remain pending.
+
+WPT tooling regression command:
+
+```powershell
+python scripts/test-wpt-pipeline.py
+```
+
+For the real WPT run use the previously documented pinned runner and WPT-compatible baseline/candidate executables; the plan must be common and every receipt must be verified. Preserve exact binary hashes and matched runner configuration. The test fixture deliberately simulates an improvement and must not be treated as a real result.
+
+### Exact painter-migration blocker
+
+Pinned source inspected again: components/servo/webview.rs WebView::new calls Paint::register_rendering_context and constructs WebViewId::new(painter_id); WebViewInner also stores the rendering context. components/shared/base/id.rs defines WebViewId(PainterId, BrowsingContextId), serialized and used for routing. components/paint/paint.rs registers a painter by Rc::ptr_eq of context, allocates per-painter surfman connection/adapter details and routes GenerateFrame, UpdateImages, fonts and font instances by PainterId. remove_painter clears painter-specific WebGL resources before dropping the painter. Simply changing the stored Rc or fabricating another WebViewId cannot migrate the browsing context safely. Existing active pane swapping keeps these identities stable; no arbitrary migration was implemented in this batch.
+
+A host-side workaround worth testing is one stable painter/context per tab with bounded resource ownership and native surface relocation (rather than arbitrary painter reassignment), but the current primary tabs share a painter and auxiliary capacity is one. Changing existing shared-painter tabs requires an upstream transaction that separates stable browsing-context identity from painter routing, quiesces generation/presentation, migrates or recreates painter-specific WebRender documents, image/font namespaces and WebGL external resources, remaps pending messages and acknowledges atomic surface association before releasing the old context. This is a design boundary, not a completed patch. GPU/WebGL preservation, input, IME, history, JS state and repeated transfer need real tests; do not claim preservation merely from retaining the URL.
+
+### Outstanding gates
+
+Exclusive original download ownership and authenticated trusted navigation registration remain missing. The native consent and original-stream mirror branches were not modified in this batch. Trusted autofill mutation, CSS mask display-list/WebRender integration, OS-enforced site-process isolation, arbitrary WebView migration, actual WPT conformance, production distribution and Windows acceptance remain incomplete. No production key, release or hosted CI was created.
+
+**Release decision: NO-GO.** 663 tracked acceptance targets, not completed features. Thirteen tooling tests executed, zero new Rust or actual browser tests executed. The normal browser debugger remains disabled.
