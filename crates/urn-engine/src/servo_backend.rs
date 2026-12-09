@@ -312,13 +312,16 @@ impl Session for ServoSession {
         if id == self.active {
             return Ok(());
         }
+        // A context-selection failure must not hide the old primary view.
+        if id.is_some() {
+            self.surface.make_current().map_err(|_| EngineError::BackendFailed("selecting primary surface"))?;
+        }
         if let Some(previous) = self.active {
             let view = self.view(previous)?;
             view.set_focused(false);
             view.hide();
         }
         if let Some(id) = id {
-            self.surface.make_current().map_err(|_| EngineError::BackendFailed("selecting primary surface"))?;
             let (view, viewport) = &self.views[&id];
             view.resize(physical_size(*viewport));
             view.show();
