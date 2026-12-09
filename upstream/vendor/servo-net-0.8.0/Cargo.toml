@@ -29,6 +29,7 @@ repository = "https://github.com/servo/servo"
 resolver = "2"
 
 [features]
+urn-content-blocking = ["dep:adblock"]
 devtools = ["dep:devtools_traits"]
 test-util = [
     "hyper-util/server-graceful",
@@ -46,6 +47,12 @@ doctest = false
 [[test]]
 name = "main"
 path = "tests/main.rs"
+
+[dependencies.adblock]
+version = "=0.13.6"
+optional = true
+default-features = false
+features = ["embedded-domain-resolver", "full-regex-handling"]
 
 [dependencies.async-compression]
 version = "0.4.12"

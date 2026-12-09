@@ -28,6 +28,12 @@ impl RequestInterceptor {
         response: &mut Option<Response>,
         timing_info: &ResourceFetchTimingContainer,
     ) {
+        #[cfg(feature = "urn-content-blocking")]
+        if crate::urn_content_blocking::should_block(request) {
+            *response = Some(Response::network_error(NetworkError::LoadCancelled));
+            return;
+        }
+
         let (sender, mut receiver) = tokio::sync::mpsc::unbounded_channel();
         let is_for_main_frame = matches!(request.destination, Destination::Document);
         let web_resource_request = WebResourceRequest {

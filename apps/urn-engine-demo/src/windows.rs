@@ -151,6 +151,8 @@ impl Host {
         let viewport = Self::layout(&parent, &toolbar, &page)?;
         page.set_visible(true);
         let config = EngineConfig {
+            #[cfg(feature = "brave-content-blocking")]
+            content_filter_list: read_content_filters()?,
             wake: Some(Arc::new(move || {
                 let _ = proxy.send_event(HostEvent::Wake);
             })),
@@ -593,4 +595,22 @@ fn keyboard(
         repeat: event.repeat,
         is_composing,
     }
+}
+
+// Read only an explicitly configured local list; never download rules at startup.
+#[cfg(feature = "brave-content-blocking")]
+fn read_content_filters() -> Result<Option<String>, Box<dyn Error>> {
+    use std::io::Read;
+
+    const LIMIT: u64 = 16 * 1024 * 1024;
+    let Some(path) = std::env::var_os("URN_ADBLOCK_FILTERS") else {
+        return Ok(None);
+    };
+    let file = std::fs::File::open(path)?;
+    let mut text = String::new();
+    file.take(LIMIT + 1).read_to_string(&mut text)?;
+    if text.len() as u64 > LIMIT {
+        return Err("content filter list exceeds 16 MiB".into());
+    }
+    Ok(Some(text))
 }

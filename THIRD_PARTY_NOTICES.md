@@ -5,3 +5,5 @@ Urn Engine uses Servo v0.8.0, copyright The Servo Project Developers, under MPL-
 The rendering foundation includes Stylo, WebRender, SpiderMonkey through mozjs, ANGLE, FreeType and native Windows SDK bindings. Their respective upstream licenses and notices apply. [SpiderMonkey bindings](https://github.com/servo/mozjs) · [ANGLE notices](https://chromium.googlesource.com/angle/angle/+/refs/heads/main/LICENSE) · [FreeType license](https://freetype.org/license.html)
 
 GStreamer applies to the full upstream media configuration. Urn's initial embedding build uses Servo's dummy media backend. Build and verify the full distribution inventory before preview packaging.
+
+Optional network content filtering uses [Brave adblock-rust v0.13.6](https://github.com/brave/adblock-rust/tree/v0.13.6), MPL-2.0. See [license](https://github.com/brave/adblock-rust/blob/v0.13.6/LICENSE) and docs/architecture/brave-content-blocking.md. User-supplied filter lists have their own licenses and are not bundled.

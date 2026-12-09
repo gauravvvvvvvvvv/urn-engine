@@ -114,15 +114,23 @@ Promise.allSettled([
   fetch('/chain').then(r => r.text()),
   fetch('/deny'),
   fetch('/deny-chain'),
-  fetch({:?})
+  fetch({:?}),
+  fetch('/urn-ad'),
+  fetch('/urn-ad-allowed').then(r => r.text()),
+  fetch('/ad-hop')
 ]).then(r => {{
   const ok = r[0].status === 'fulfilled' && r[0].value === 'allowed' &&
              r[1].status === 'fulfilled' && r[1].value === 'allowed' &&
-             r.slice(2).every(x => x.status === 'rejected');
+             r.slice(2, 5).every(x => x.status === 'rejected') &&
+             r[5].status === '{}' &&
+             r[6].status === 'fulfilled' && r[6].value === 'exception' &&
+             r[7].status === '{}';
   document.title = ok ? 'redirect pass' : 'redirect fail ' + JSON.stringify(r.map(x => x.status));
 }});
 </script>"#,
-            denied_url.expect("allowed fixture must have denied URL")
+            denied_url.expect("allowed fixture must have denied URL"),
+            if cfg!(feature = "brave-content-blocking") { "rejected" } else { "fulfilled" },
+            if cfg!(feature = "brave-content-blocking") { "rejected" } else { "fulfilled" },
         ),
         "/allow" => {
             location = Some("/ok");
@@ -138,6 +146,12 @@ Promise.allSettled([
         }
         "/deny" => {
             location = Some(denied_url.unwrap());
+            String::new()
+        }
+        "/urn-ad" => "advertisement".to_owned(),
+        "/urn-ad-allowed" => "exception".to_owned(),
+        "/ad-hop" => {
+            location = Some("/urn-ad");
             String::new()
         }
         "/ok" => "allowed".to_owned(),
@@ -190,6 +204,10 @@ fn actual_redirect_targets_are_checked() {
     let mut session = start_offscreen(
         EngineConfig {
             policy,
+            #[cfg(feature = "brave-content-blocking")]
+            content_filter_list: Some(
+                "*/urn-ad*$xmlhttprequest\n@@*/urn-ad-allowed$xmlhttprequest\n".to_owned(),
+            ),
             ..Default::default()
         },
         viewport,
@@ -237,6 +255,13 @@ fn actual_redirect_targets_are_checked() {
     assert_eq!(allowed.count("/deny"), 2);
     assert_eq!(allowed.count("/chain"), 1);
     assert_eq!(allowed.count("/deny-chain"), 1);
+    assert_eq!(allowed.count("/ad-hop"), 1);
+    assert_eq!(allowed.count("/urn-ad-allowed"), 1);
+    assert_eq!(
+        allowed.count("/urn-ad"),
+        if cfg!(feature = "brave-content-blocking") { 0 } else { 2 },
+        "blocked content must never reach the HTTP fixture",
+    );
     assert_eq!(
         denied.count("/blocked"),
         1,

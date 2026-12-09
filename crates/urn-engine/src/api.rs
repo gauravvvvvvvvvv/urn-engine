@@ -121,6 +121,10 @@ impl RequestPolicy {
 #[derive(Default)]
 pub struct EngineConfig {
     pub policy: RequestPolicy,
+    /// Trusted local ABP-format filter text, compiled once before Servo starts.
+    /// No list is loaded and no matching engine is allocated when absent.
+    #[cfg(all(windows, feature = "brave-content-blocking"))]
+    pub content_filter_list: Option<String>,
     /// May be called from any thread. It should post a host event and return.
     pub wake: Option<Arc<dyn Fn() + Send + Sync>>,
 }

@@ -6,6 +6,8 @@
 
 pub mod async_runtime;
 pub mod connector;
+#[cfg(feature = "urn-content-blocking")]
+pub mod urn_content_blocking;
 pub mod cookie;
 pub mod cookie_storage;
 mod decoder;
