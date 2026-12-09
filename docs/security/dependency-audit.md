@@ -22,4 +22,4 @@ The upstream servoshell baseline retains the Servo release lockfile. The patched
 | libsqlite3-sys 0.36.0 | Servo's rusqlite 0.38.0 constrains the dependency to the 0.36 series. [RUSTSEC-2026-0459](https://rustsec.org/advisories/RUSTSEC-2026-0459) |
 | cookie 0.16.2 | An inherited dependency still requires the older cookie series. The advisory concerns forked processes. [RUSTSEC-2026-0594](https://rustsec.org/advisories/RUSTSEC-2026-0594) |
 
-The Windows dependency workflow continues to report these advisories. Review broader upstream changes against the pinned baseline before altering those dependency requirements.
+The local `cargo xtask audit` command must continue to report these advisories until they are resolved or explicitly reviewed. Review broader upstream changes against the pinned baseline before altering those dependency requirements.
