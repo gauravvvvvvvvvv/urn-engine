@@ -11,6 +11,8 @@ pub use api::*;
 #[cfg(all(feature = "servo-backend", windows))]
 mod servo_backend;
 #[cfg(all(feature = "servo-backend", windows))]
+mod profile;
+#[cfg(all(feature = "servo-backend", windows))]
 pub use servo_backend::{start_offscreen, start_windowed};
 
 /// Dispatch Servo's own content-process IPC bootstrap before initializing the host.
