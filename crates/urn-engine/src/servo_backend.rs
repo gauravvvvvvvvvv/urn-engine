@@ -75,6 +75,8 @@ struct ServoSession {
     views: BTreeMap<ViewId, (WebView, Viewport)>,
     #[cfg(feature = "local-debugger")]
     debugger: Option<crate::debugger::LocalDebugger>,
+    #[cfg(feature = "local-debugger")]
+    document_inspector: Option<crate::document_inspector::LocalDocumentInspector>,
     servo: Servo,
     surface: Rc<dyn RenderingContext>,
     _window: Option<Box<dyn Any>>,
@@ -104,7 +106,8 @@ impl ServoSession {
             return Err(EngineError::Unsupported);
         }
         #[cfg(feature = "local-debugger")]
-        if config.local_debugger_confirmed && (config.persistent_profile.is_some() || config.experimental_multiprocess) {
+        if (config.local_debugger_confirmed || config.document_inspector_confirmed)
+            && (config.persistent_profile.is_some() || config.experimental_multiprocess || (config.local_debugger_confirmed && config.document_inspector_confirmed)) {
             return Err(EngineError::Unsupported);
         }
         let profile = config.persistent_profile.as_deref().map(ProfileDirectory::open).transpose()
@@ -141,9 +144,11 @@ impl ServoSession {
             .preferences(prefs)
             .event_loop_waker(Box::new(Waker(config.wake)));
         #[cfg(feature = "local-debugger")]
-        let (builder, debugger) = if let Some((client, endpoint)) = servo::local_devtools_pair(config.local_debugger_confirmed) {
-            (builder.local_devtools(endpoint), Some(crate::debugger::LocalDebugger::new(client)))
-        } else { (builder, None) };
+        let (builder, debugger, document_inspector) = if let Some((client, endpoint)) = servo::local_document_devtools_pair(config.document_inspector_confirmed) {
+            (builder.local_devtools(endpoint), None, Some(crate::document_inspector::LocalDocumentInspector::new(client)))
+        } else if let Some((client, endpoint)) = servo::local_devtools_pair(config.local_debugger_confirmed) {
+            (builder.local_devtools(endpoint), Some(crate::debugger::LocalDebugger::new(client)), None)
+        } else { (builder, None, None) };
         let servo = builder.build();
         servo.set_delegate(Rc::new(EngineDelegate {
             events: events.clone(),
@@ -154,6 +159,8 @@ impl ServoSession {
             servo,
             #[cfg(feature = "local-debugger")]
             debugger,
+            #[cfg(feature = "local-debugger")]
+            document_inspector,
             surface,
             _window: window,
             auxiliary: BTreeMap::new(),
@@ -216,6 +223,28 @@ impl ServoSession {
 }
 
 impl Session for ServoSession {
+    #[cfg(feature = "local-debugger")]
+    fn document_sources_request(&mut self, id: ViewId) -> Result<(), EngineError> {
+        if self.active != Some(id) { return Err(EngineError::HiddenView); }
+        if self.pending_navigation.contains_key(&id) { return Err(EngineError::BackendFailed("navigation pending")); }
+        let view = self.view(id)?;
+        let url = view.url().ok_or(EngineError::BackendFailed("document URL unavailable"))?;
+        let webview = serde_json::to_value(view.id()).map_err(|_| EngineError::BackendFailed("document identity serialization"))?;
+        self.document_inspector.as_mut().ok_or(EngineError::Unsupported)?.begin(id, webview, &url).map_err(EngineError::BackendFailed)
+    }
+    #[cfg(feature = "local-debugger")]
+    fn document_sources_poll(&mut self) -> Result<Option<crate::DocumentSources>, EngineError> {
+        let result = self.document_inspector.as_mut().ok_or(EngineError::Unsupported)?.poll().map_err(EngineError::BackendFailed)?;
+        Ok(result.filter(|r| self.active == Some(r.view) && self.views.contains_key(&r.view)))
+    }
+    #[cfg(feature = "local-debugger")]
+    fn document_sources_pending(&self) -> bool {
+        self.document_inspector.as_ref().is_some_and(|i| i.pending())
+    }
+    #[cfg(feature = "local-debugger")]
+    fn document_sources_cancel(&mut self) {
+        if let Some(i) = self.document_inspector.as_mut() { i.cancel(None); }
+    }
     #[cfg(feature = "local-debugger")]
     fn debugger_action(&mut self, action:crate::DebugAction)->Result<(),EngineError>{
         self.debugger.as_mut().ok_or(EngineError::Unsupported)?.action(action).map_err(EngineError::BackendFailed)
@@ -289,6 +318,8 @@ impl Session for ServoSession {
     }
 
     fn destroy_view(&mut self, id: ViewId) -> Result<(), EngineError> {
+        #[cfg(feature = "local-debugger")]
+        if let Some(i) = self.document_inspector.as_mut() { i.cancel(Some(id)); }
         self.view(id)?;
         if self.active == Some(id) {
             self.show(None)?;
@@ -304,6 +335,8 @@ impl Session for ServoSession {
     }
 
     fn navigate(&mut self, id: ViewId, url: &Url) -> Result<NavigationId, EngineError> {
+        #[cfg(feature = "local-debugger")]
+        if let Some(i) = self.document_inspector.as_mut() { i.cancel(Some(id)); }
         self.view(id)?;
         if !self.policy.allows_url(url) {
             return Err(EngineError::NavigationDenied);
@@ -324,16 +357,22 @@ impl Session for ServoSession {
     }
 
     fn reload(&mut self, id: ViewId) -> Result<(), EngineError> {
+        #[cfg(feature = "local-debugger")]
+        if let Some(i) = self.document_inspector.as_mut() { i.cancel(Some(id)); }
         self.view(id)?.reload();
         Ok(())
     }
 
     fn stop(&mut self, id: ViewId) -> Result<(), EngineError> {
+        #[cfg(feature = "local-debugger")]
+        if let Some(i) = self.document_inspector.as_mut() { i.cancel(Some(id)); }
         self.view(id)?;
         Err(EngineError::Unsupported)
     }
 
     fn back(&mut self, id: ViewId) -> Result<(), EngineError> {
+        #[cfg(feature = "local-debugger")]
+        if let Some(i) = self.document_inspector.as_mut() { i.cancel(Some(id)); }
         let view = self.view(id)?;
         if !view.can_go_back() {
             return Err(EngineError::HistoryUnavailable);
@@ -343,6 +382,8 @@ impl Session for ServoSession {
     }
 
     fn forward(&mut self, id: ViewId) -> Result<(), EngineError> {
+        #[cfg(feature = "local-debugger")]
+        if let Some(i) = self.document_inspector.as_mut() { i.cancel(Some(id)); }
         let view = self.view(id)?;
         if !view.can_go_forward() {
             return Err(EngineError::HistoryUnavailable);
@@ -359,6 +400,8 @@ impl Session for ServoSession {
         if id == self.active {
             return Ok(());
         }
+        #[cfg(feature = "local-debugger")]
+        self.document_sources_cancel();
         // A context-selection failure must not hide the old primary view.
         if id.is_some() {
             self.surface.make_current().map_err(|_| EngineError::BackendFailed("selecting primary surface"))?;
@@ -523,6 +566,14 @@ impl Session for ServoSession {
             }
         }
         let mut events = self.events.take();
+        #[cfg(feature = "local-debugger")]
+        if let Some(inspector) = self.document_inspector.as_mut() {
+            for event in &events {
+                if let Event::View { id, event: ViewEvent::NavigationRequested(_) | ViewEvent::UrlChanged(_) | ViewEvent::LoadState(NavigationState::Started) | ViewEvent::Crashed | ViewEvent::CloseRequested } = event {
+                    inspector.cancel(Some(*id));
+                }
+            }
+        }
         events.retain(|event| match event {
             Event::View { id, .. } => self.views.contains_key(id),
             Event::BackendError(_) => true,
