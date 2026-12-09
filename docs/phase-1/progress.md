@@ -19,7 +19,7 @@ The target is `0.1.0-dev` for controlled development with trusted test content.
 | E13 Reference embedder | In progress | Standalone executable source and native controls written. Compiled rendering and user interaction remain pending. |
 | E14 Compatibility | Pending | Compare local fixtures and WPT results with pinned servoshell. |
 | E15 Performance | Pending | Record real timings, resources and endurance against upstream. |
-| E16 CI and packaging | In progress | Fast, full-engine and dependency-check jobs added. Hosted runs and developer-preview packaging remain pending. |
+| E16 Local verification and packaging | In progress | Hosted CI removed by project decision. Local report runner and preview staging implemented; full local native validation and package smoke run pending. |
 | E17 Documentation and audit | In progress | Architecture, baseline and security documented. Final evidence and release audit remain pending. |
 
 ## Initial audit
@@ -36,4 +36,11 @@ The target is `0.1.0-dev` for controlled development with trusted test content.
 - `cargo xtask upstream` confirmed the servoshell source checkout is at the expected revision with no tracked modifications.
 - `cargo xtask security` observed `ERROR_ACCESS_DENIED` in the AppContainer, rejected a malformed request and terminated a stalled child. See [Windows isolation](../security/windows-isolation.md).
 - Updated five dependencies within compatible version ranges after the RustSec scan. License, source and ban checks passed. Three inherited advisories remain open. See [dependency audit](../security/dependency-audit.md).
-- The native host, Servo integration suite, upstream WPT, performance comparisons, hosted CI and release package need verification before Phase 1 can close.
+- The native host, Servo integration suite, upstream WPT, performance comparisons, local full verification and release package need verification before Phase 1 can close.
+
+## Local-only continuation (2026-12-09)
+
+- Removed the hosted workflow; GitHub is source control only.
+- Strengthened the offscreen suite with an independently reachable denied endpoint, successful Fetch control, navigation rejection, reload, forward completion, second-view readiness, hidden input and malformed input checks. Added opt-in navigation, lifecycle and resize stress workloads.
+- Added local verification logs, JSON evidence, a manual HTML/CSS/JavaScript smoke fixture and clean timestamped preview staging. Native tests explicitly load the staged ANGLE DLL directory.
+- These continuation changes are source-reviewed but not compiled or executed on Windows yet. Run the [local verification procedure](../development/local-verification.md). Earlier Windows test results apply to the earlier revision only.
