@@ -325,6 +325,8 @@ pub trait Session {
     #[cfg(feature = "local-debugger")]
     fn debugger_poll(&mut self) -> Result<Option<serde_json::Value>, EngineError> { Err(EngineError::Unsupported) }
     #[cfg(feature = "local-debugger")]
+    fn debugger_pending(&self) -> Result<bool, EngineError> { Err(EngineError::Unsupported) }
+    #[cfg(feature = "local-debugger")]
     fn debugger_revoke(&mut self) {}
     fn capabilities(&self) -> Capabilities;
     fn create_view(&mut self, viewport: Viewport) -> Result<ViewId, EngineError>;
