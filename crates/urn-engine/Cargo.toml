@@ -12,6 +12,8 @@ brave-content-blocking = ["servo-backend", "dep:servo_net"]
 response-metadata = ["brave-content-blocking"]
 # Requires exact reviewed Servo and servo-devtools local overrides.
 local-debugger = ["servo-backend", "servo/devtools", "dep:serde_json"]
+# Requires original-fetch-stream and host-download-api upstream patches.
+owned-download = ["servo-backend", "dep:servo_net"]
 servo-backend = ["dep:dpi", "dep:euclid", "dep:raw-window-handle", "dep:servo"]
 
 [dependencies]

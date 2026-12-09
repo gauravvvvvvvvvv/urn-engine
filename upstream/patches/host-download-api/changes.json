@@ -1,0 +1,25 @@
+{
+  "revision": "4e136d8ef31b7c4748fbfac606ca463f3efd7537",
+  "files": [
+    {
+      "path": "components/servo/network_manager.rs",
+      "upstream_blob": "796ab8cc87577b7eee0b6a34d795daef0d37aa2d",
+      "replacements": [
+        [
+          "    /// Returns cache entries currently stored in the HTTP cache.\n",
+          "    /// URN experimental explicit attachment request. Only the trusted\n    /// browser chrome calls this after native destination approval. It\n    /// generates a new host request; it does not intercept a navigation.\n    pub fn urn_start_direct_attachment(&self, url: url::Url, limit: u64, confirmed: bool)\n        -> Result<net::urn_original_stream::OwnedDownload, &'static str>\n    {\n        // Separate volatile network state and no cookie/auth credentials.\n        net::urn_original_stream::start_direct(\n            &self.private_resource_threads.core_thread, url.into(), limit, confirmed)\n    }\n\n    /// Returns cache entries currently stored in the HTTP cache.\n"
+        ]
+      ]
+    },
+    {
+      "path": "components/servo/tests/network_manager.rs",
+      "upstream_blob": "607cbd94497d69f25cd48f23e4f24ae46e4054eb",
+      "replacements": [
+        [
+          "#[test]\nfn test_cache_entries() {",
+          "#[test]\nfn urn_direct_attachment_uses_original_network_body_without_cache() {\n    use net::urn_original_stream::Message;\n    use std::sync::{Arc, atomic::{AtomicUsize, Ordering}};\n    use std::time::{Duration, Instant};\n\n    let servo_test = ServoTest::new();\n    let hits = Arc::new(AtomicUsize::new(0));\n    let server_hits = hits.clone();\n    let handler = move |req: HyperRequest<Incoming>, response: &mut HyperResponse<BoxBody<Bytes, hyper::Error>>| {\n        server_hits.fetch_add(1, Ordering::SeqCst);\n        assert!(!req.headers().contains_key(header::COOKIE));\n        assert!(!req.headers().contains_key(header::AUTHORIZATION));\n        assert!(!req.headers().contains_key(header::REFERER));\n        response.headers_mut().insert(header::CACHE_CONTROL, HeaderValue::from_static(\"public, max-age=3600\"));\n        response.headers_mut().insert(header::CONTENT_DISPOSITION, HeaderValue::from_static(\"attachment; filename=ignored.bin\"));\n        *response.body_mut() = make_body(b\"synthetic-attachment\".to_vec());\n    };\n    let (server, url) = make_server(handler);\n    let target = url.as_url().clone();\n    assert!(servo_test.servo().network_manager().urn_start_direct_attachment(target.clone(), 64, false).is_err());\n    for attempt in 1..=2 {\n        let owned = servo_test.servo().network_manager().urn_start_direct_attachment(target.clone(), 64, true).unwrap();\n        let deadline = Instant::now() + Duration::from_secs(10);\n        let mut data = Vec::new();\n        let mut headers = false;\n        loop {\n            assert!(Instant::now() < deadline, \"direct attachment timed out\");\n            servo_test.servo().spin_event_loop();\n            match owned.recv_timeout(Duration::from_millis(10)) {\n                Ok(Message::Headers {status:200}) if !headers => headers = true,\n                Ok(Message::Chunk {offset,bytes}) if headers => {\n                    assert_eq!(offset, data.len() as u64);\n                    data.extend_from_slice(&bytes);\n                },\n                Ok(Message::End {received}) if headers => {\n                    assert_eq!(received, data.len() as u64);\n                    assert!(owned.begin_publish());\n                    break;\n                },\n                Err(std::sync::mpsc::RecvTimeoutError::Timeout) => {},\n                other => panic!(\"unexpected direct attachment event: {other:?}\"),\n            }\n        }\n        assert_eq!(data, b\"synthetic-attachment\");\n        assert_eq!(hits.load(Ordering::SeqCst), attempt);\n        assert!(!servo_test.servo().network_manager().cache_entries().iter().any(|entry| entry.key() == target.as_str()));\n    }\n    let _ = server.close();\n}\n\n#[test]\nfn test_cache_entries() {"
+        ]
+      ]
+    }
+  ]
+}
