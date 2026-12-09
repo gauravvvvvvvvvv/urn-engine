@@ -68,6 +68,38 @@
           "    /// Experimental fixture-only host reply. Consumes the exact native\n    /// menu object. The renderer rechecks its rooted one-shot grant.\n    /// The return value means queued, never that mutation succeeded.\n    pub fn urn_confirm_synthetic_fill(mut self, webview: &WebView, confirmed: bool) -> bool {\n        if !confirmed || webview.id() != self.id.webview_id\n            || !webview.url().is_some_and(|url| url.as_str() == \"https://urn-fill.invalid/login\")\n            || !self.element_info.flags.contains(\n                embedder_traits::ContextMenuElementInformationFlags::UrnSyntheticFill)\n        {\n            return false;\n        }\n        self.constellation_proxy.send(EmbedderToConstellationMessage::EmbedderControlResponse(\n            self.id, EmbedderControlResponse::UrnSyntheticFill,\n        ));\n        self.response_sent = true;\n        true\n    }\n\n    /// Tell Servo that the context menu was dismissed with no selection.\n    pub fn dismiss(mut self) {"
         ]
       ]
+    },
+    {
+      "path": "components/servo/tests/common/mod.rs",
+      "upstream_blob": "4d584493fb16ca2ec3ce3bc7282634b88a8bd598",
+      "replacements": [
+        [
+          "pub(crate) struct WebViewDelegateImpl {\n    pub(crate) url_changed: Cell<bool>,",
+          "pub(crate) struct WebViewDelegateImpl {\n    pub(crate) urn_fill_fixture: Cell<bool>,\n    pub(crate) url_changed: Cell<bool>,"
+        ],
+        [
+          "impl WebViewDelegate for WebViewDelegateImpl {\n    fn notify_url_changed",
+          "impl WebViewDelegate for WebViewDelegateImpl {\n    fn load_web_resource(&self, _webview: WebView, load: servo::WebResourceLoad) {\n        if !self.urn_fill_fixture.get()\n            || load.request().url.as_url().as_str() != \"https://urn-fill.invalid/login\"\n            || !load.request().is_for_main_frame || load.request().is_redirect\n            || load.request().method != http::Method::GET\n        {\n            return;\n        }\n        let mut headers = http::HeaderMap::new();\n        headers.insert(http::header::CONTENT_TYPE, http::HeaderValue::from_static(\"text/html\"));\n        headers.insert(http::header::CACHE_CONTROL, http::HeaderValue::from_static(\"no-store\"));\n        let mut intercepted = load.intercept(servo::WebResourceResponse::new(\n            url::Url::parse(\"https://urn-fill.invalid/login\").unwrap()).headers(headers));\n        intercepted.send_body_data(br#\"<!doctype html><style>html,body{margin:0}input{display:block;width:160px;height:40px;box-sizing:border-box}</style>\n            <form action=\"https://urn-fill.invalid/submit\"><input id=\"u\" type=\"text\"><input id=\"p\" type=\"password\"></form>\"#.to_vec());\n        intercepted.finish();\n    }\n\n    fn notify_url_changed"
+        ]
+      ]
+    },
+    {
+      "path": "components/servo/tests/context_menu.rs",
+      "upstream_blob": "0609a669d95c425cc5ab5daf73e0ce23f274acb6",
+      "replacements": [
+        [
+          "    fn new(body: &str) -> Self {\n        let servo_test = ServoTest::new();\n        let delegate = Rc::new(WebViewDelegateImpl::default());",
+          "    fn new(body: &str) -> Self {\n        Self::new_url(Url::parse(format!(\"data:text/html,{body}\").as_str()).unwrap(), false)\n    }\n\n    fn new_url(url: Url, synthetic_fill: bool) -> Self {\n        let servo_test = ServoTest::new();\n        let delegate = Rc::new(WebViewDelegateImpl::default());\n        delegate.urn_fill_fixture.set(synthetic_fill);"
+        ],
+        [
+          "            .url(Url::parse(format!(\"data:text/html,{body}\").as_str()).unwrap())",
+          "            .url(url)"
+        ],
+        [
+          "#[test]\nfn test_simple_context_menu() {",
+          "#[test]\nfn urn_synthetic_fill_transport() {\n    let test = ContextMenuTest::new_url(Url::parse(\"https://urn-fill.invalid/login\").unwrap(), true);\n    let evaluate = |script: &str| evaluate_javascript(&test.servo_test, test.webview.clone(), script).unwrap();\n    let point = DevicePoint::new(25.0, 60.0);\n    let eligible = |menu: &ContextMenu| assert!(menu.element_info().flags.contains(\n        ContextMenuElementInformationFlags::UrnSyntheticFill));\n    let empty = \"document.getElementById('u').value === '' && document.getElementById('p').value === ''\";\n    assert_eq!(evaluate(empty), JSValue::Boolean(true));\n\n    let declined = test.open_context_menu(point);\n    eligible(&declined);\n    assert!(!declined.urn_confirm_synthetic_fill(&test.webview, false));\n    assert_eq!(evaluate(empty), JSValue::Boolean(true));\n\n    let stale = test.open_context_menu(point);\n    eligible(&stale);\n    evaluate(\"document.getElementById('p').replaceWith(document.getElementById('p').cloneNode())\");\n    assert!(stale.urn_confirm_synthetic_fill(&test.webview, true));\n    assert_eq!(evaluate(empty), JSValue::Boolean(true));\n    crate::common::wait_for_webview_scene_to_be_up_to_date(&test.servo_test, &test.webview);\n\n    let changed = test.open_context_menu(point);\n    eligible(&changed);\n    evaluate(\"document.querySelector('form').action='https://other.invalid/submit'\");\n    assert!(changed.urn_confirm_synthetic_fill(&test.webview, true));\n    assert_eq!(evaluate(empty), JSValue::Boolean(true));\n    evaluate(\"document.querySelector('form').action='https://urn-fill.invalid/submit'\");\n\n    let superseded = test.open_context_menu(point);\n    eligible(&superseded);\n    let live = test.open_context_menu(point);\n    eligible(&live);\n    assert!(superseded.urn_confirm_synthetic_fill(&test.webview, true));\n    assert_eq!(evaluate(empty), JSValue::Boolean(true));\n    assert!(live.urn_confirm_synthetic_fill(&test.webview, true));\n    assert_eq!(evaluate(\"document.getElementById('u').value === 'urn-synthetic-user' && document.getElementById('p').value === 'urn-synthetic-password'\"), JSValue::Boolean(true));\n\n    // Real credentials cannot be supplied by this method; nonempty fields\n    // cannot receive a new grant, even on the fixture origin.\n    let nonempty = test.open_context_menu(point);\n    assert!(!nonempty.element_info().flags.contains(ContextMenuElementInformationFlags::UrnSyntheticFill));\n    assert!(!nonempty.urn_confirm_synthetic_fill(&test.webview, true));\n}\n\n#[test]\nfn urn_synthetic_fill_rejects_nonfixture_document() {\n    let test = ContextMenuTest::new(\"<!doctype html><input type=password style='width:150px;height:80px'>\");\n    let menu = test.open_context_menu(DevicePoint::new(25.0, 25.0));\n    assert!(!menu.element_info().flags.contains(ContextMenuElementInformationFlags::UrnSyntheticFill));\n    assert!(!menu.urn_confirm_synthetic_fill(&test.webview, true));\n}\n\n#[test]\nfn test_simple_context_menu() {"
+        ]
+      ]
     }
   ]
 }
