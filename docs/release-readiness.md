@@ -789,3 +789,61 @@ A host-side workaround worth testing is one stable painter/context per tab with 
 Exclusive original download ownership and authenticated trusted navigation registration remain missing. The native consent and original-stream mirror branches were not modified in this batch. Trusted autofill mutation, CSS mask display-list/WebRender integration, OS-enforced site-process isolation, arbitrary WebView migration, actual WPT conformance, production distribution and Windows acceptance remain incomplete. No production key, release or hosted CI was created.
 
 **Release decision: NO-GO.** 663 tracked acceptance targets, not completed features. Thirteen tooling tests executed, zero new Rust or actual browser tests executed. The normal browser debugger remains disabled.
+
+
+## Independent stable tab surfaces and staged installation — December 10, 2026
+
+No new Windows acceptance results have been supplied. Main and Muse's existing acceptance baseline were left unchanged.
+
+| Workstream | Source implementation | Compilation and test execution | Windows verified / release-ready |
+|---|---|---|---|
+| [Independent painter budget](https://github.com/gauravvvvvvvvvv/urn-engine/tree/engineering/stable-tab-surfaces) | Configurable 1–8 independent auxiliary contexts; default remains one; hidden views count against the limit | Optional actual Servo three-view JS-state retention gate written, not compiled/run | No / No |
+| [Native independent-tab host](https://github.com/gauravvvvvvvvvv/urn/tree/engineering/independent-tab-host) | Separate native example owns three stable WebViews and native child windows, any tab can take either physical pane; background surfaces retained; host pointer routing by actual window identity | Two Python loopback fixture/count tests passed; Rust role-model and native HWND/JS acceptance unexecuted | No / No |
+| [Staged preview publication](https://github.com/gauravvvvvvvvvv/urn/blob/engineering/signed-update-verification/scripts/install-preview.py) | Extract into unique same-root staging path, verify and flush files, publish final directory by rename under exclusive cooperating per-digest lock | Seven direct installer and five signed installation tests executed and passed on Linux | No / No |
+
+Fourteen Python tests passed locally (four newly authored tests and ten rerun existing tests). Exact committed source blobs verified:
+- independent-tab-host/scripts/verify-independent-tabs.py: cfd7fa22d9cff71d4d551bb57bc46ce27f2a4981 (2 tests).
+- signed-update-verification/scripts/install-preview.py: 6b6a7d17fea0d5756a716f29a8fa781982b205a8 (7 tests).
+- signed-update-verification/scripts/install-signed-preview.py: 52cfe4d6c92bf57dacfb5f0becb16eadbaf6bbd2 (5 tests; unchanged dependency verified previously).
+
+### Stable per-tab painter workaround
+
+The pinned WebViewId includes PainterId, and WebView creation registers its rendering context before allocating the ID. Existing shared-painter views therefore cannot be moved to a different painter by changing an Rc. This experiment avoids that migration entirely: each new experimental tab receives its own stable context and window from creation onward. A bounded engine configuration raises the one-auxiliary limit to an explicitly selected maximum of eight; no change to normal default behavior. A standalone native host uses three independent contexts and swaps their physical roles via MoveWindow, resize, hide and show without navigation or destruction. One background tab can replace either visible side, and assigning a currently visible tab to the other side exchanges the roles rather than duplicating the tab. The example intentionally omits normal browser persistence, full keyboard/IME, tabs/workspaces chrome and native drag; Ctrl+number / Ctrl+Shift+number selects the left/right role. It is not the production browser host and does not migrate preexisting shared-painter views. It restricts its startup URL to a specified trusted local loopback fixture and must not be used for arbitrary websites. It does not enforce origin confinement on subsequent network requests.
+
+The optional engine integration test creates three independent software views, loads a synthetic click-counter page into each, hides and resizes them, clicks twice through successive visibility cycles and verifies independent state counters and budget reclamation after destruction. The native fixture's --self-test rotates all three through both roles, checks persistent WebView ID and HWND pairs and nonoverlapping rectangles, and requires counter state to persist. The external Python gate additionally verifies exact executable checksum before/after and one document request per tab, with no-store response headers and a bounded process timeout. Python fixture tests actually exercised its HTTP routes and duplicate/missing request checks. They did not run Servo or native Windows code. The native gate uses engine-level pointer input; physical mouse/drag and IME acceptance are separate. Initial hidden-window GPU creation, Windows sizing, resource lifetime, memory overhead and teardown remain unverified.
+
+Acceptance after reconciling existing local vendor patches in a separate integration worktree:
+
+```powershell
+# urn-engine branch engineering/stable-tab-surfaces
+. ./scripts/enter-windows-dev.ps1
+$env:CARGO_BUILD_JOBS = "1"
+$env:URN_STABLE_SURFACE_TEST = "1"
+cargo test -p urn-engine --features servo-backend --test offscreen -- --nocapture
+Remove-Item Env:URN_STABLE_SURFACE_TEST
+# urn branch engineering/independent-tab-host, sibling engine >= 5b0227e5e89ac2d0d2ad7d49a5127754f009fe1b
+. ../urn-engine/scripts/enter-windows-dev.ps1
+cargo test -p urn-browser --example independent_tabs
+cargo build -p urn-browser --example independent_tabs
+python scripts/verify-independent-tabs.py --self-test
+python scripts/verify-independent-tabs.py --exe "<exact built independent_tabs.exe>" --output "<new evidence directory>"
+```
+
+Expected engine marker URN_STABLE_TAB_SURFACES=PASS; native log marker URN_NATIVE_STABLE_TAB_ROTATION=PASS; external marker URN_NATIVE_STABLE_TAB_NO_REFETCH=PASS and exact executable SHA-256. None of those native/engine markers has been observed here. The existing engine branch includes the prior experimental debugger source but its feature remains disabled by default; no devtools overrides should be required solely for this fixture. Resolve and review any lock delta rather than replacing Muse's baseline. For manual use supply a trusted local fixture with /tab/1, /tab/2 and /tab/3. Full integration into the existing normal browser shell and resource/performance assessment remain next gates.
+
+### Staged install publication
+
+Earlier extraction wrote directly into the final visible preview directory. A process crash could leave a partially extracted directory with the final name. The new installer acquires an exclusive per-digest lock, creates a unique hidden staging directory on the same volume, extracts and fsyncs files there, revalidates the complete staged package, checks that the final path still does not exist and renames the staging directory to the final name. Ordinary failures clean the staging path and release the lock. Existing empty destinations, aliases and stale locks are not overwritten. On abrupt termination a stale lock or staging directory can remain; fail closed and inspect manually, rather than automatically deleting another process's work. This assumes a trusted cooperating directory; POSIX rename can replace an empty destination in a hostile concurrent local race, while Windows behavior must be verified. No active-version activation or power-loss durability certification is claimed.
+
+```powershell
+python scripts/install-preview.py --self-test
+python scripts/install-signed-preview.py --self-test
+```
+
+Expected seven direct and five signed tests. Windows NTFS publication, locks, ACL, crash recovery and signed update release policy remain pending. No production keys or distribution were created.
+
+### Remaining critical gates
+
+Trusted document-bound typed autofill, actual CSS mask display-list/WebRender integration, OS-enforced site isolation, exclusive download ownership and trusted registration, normal-browser debugger integration and actual breakpoint execution, actual WPT baseline/candidate execution, production distribution and full Windows acceptance remain unresolved. The stable-painter experiment advances host-side background-tab movement without implementing arbitrary migration of existing shared-painter WebViews. The existing standalone debugger fixture has not been connected to normal browsing; production consent and target identity, cross-navigation teardown, and actual actor execution remain security gates. No real WPT-compatible binaries or prepared runner were available here. Do not count tooling or source patches as executed browser tests.
+
+**Release decision: NO-GO.** 666 acceptance targets, not completed features. Fourteen Python tests executed and passed; zero new Rust or native runtime tests executed.
