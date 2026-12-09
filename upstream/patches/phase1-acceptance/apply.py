@@ -41,7 +41,7 @@ def patch_windows(s):
             and "WinError::from_thread()" in s, "Install verified IPC registry first")
     s = once(s, "CreateFileA, ReadFile, WriteFile,", "CreateFileA, GetFileType, ReadFile, WriteFile, FILE_TYPE_PIPE,")
     s = once(s, "CreateNamedPipeA, GetNamedPipeClientProcessId,", "CreateNamedPipeA, GetNamedPipeInfo, GetNamedPipeClientProcessId,")
-    s = once(s, "FILE_MAP_ALL_ACCESS,", "FILE_MAP_WRITE,")
+    s = once(s, "UnmapViewOfFile, FILE_MAP_ALL_ACCESS,", "UnmapViewOfFile, FILE_MAP_WRITE,")
     s = once(s, "struct MessageHeader {", read(HERE / "validation.rs.inc") + "\nstruct MessageHeader {")
     s = region(s, "    fn from_bytes(bytes: &'data [u8]) -> Option<Message<'data>> {",
         "    fn data(&self) -> &[u8] {", """    fn from_bytes(bytes: &'data [u8]) -> Result<Option<Message<'data>>, WinIpcError> {
@@ -114,9 +114,9 @@ def patch_windows(s):
 
 def patch_typed(s):
     for kind in ("sender", "receiver"):
-        old = f"""        // FIXME(pcwalton): This could panic if the data was corrupt and the index was out of
-        // bounds. We should return an `Err` result instead.
-        Ok(os_ipc_channels_for_deserialization.borrow_mut()[index].to_{kind}())"""
+        # The pinned sender and receiver comments wrap differently. Match only
+        # the actual expression, which is unique for each operation.
+        old = f"        Ok(os_ipc_channels_for_deserialization.borrow_mut()[index].to_{kind}())"
         new = f"""        let mut channels = os_ipc_channels_for_deserialization.borrow_mut();
         let channel = channels.get_mut(index)
             .ok_or_else(|| D::Error::custom("IPC attachment index out of bounds"))?;
