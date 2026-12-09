@@ -5,6 +5,9 @@ edition.workspace = true
 license.workspace = true
 
 [features]
+media-gstreamer = ["urn-engine/media-gstreamer"]
+webgl = ["urn-engine/webgl"]
+webgpu = ["urn-engine/webgpu"]
 servo-multiprocess = ["urn-engine/servo-multiprocess"]
 brave-content-blocking = ["urn-engine/brave-content-blocking"]
 
