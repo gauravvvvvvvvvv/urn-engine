@@ -533,6 +533,7 @@ async fn obtain_response(
     client: &ServoClient,
     url: &ServoUrl,
     body_sender: Option<StdArc<Mutex<Option<IpcSender<BodyChunkRequest>>>>>,
+    #[cfg_attr(not(feature = "devtools"), allow(unused_variables))]
     request_id: Option<&Uuid>,
     context: &FetchContext,
     fetch_terminated: UnboundedSender<bool>,
@@ -749,6 +750,7 @@ async fn obtain_response(
 
 /// Setup the callback mechanism to forward chunks from the request received to the `chunk_requester`.
 fn obtain_response_setup_router_callback(
+    #[cfg_attr(not(feature = "devtools"), allow(unused_variables))]
     devtools_bytes: Option<StdArc<Mutex<Vec<u8>>>>,
     chunk_requester: StdArc<Mutex<Option<IpcSender<BodyChunkRequest>>>>,
     sink: BodySink,
@@ -2205,6 +2207,7 @@ async fn http_network_fetch(
     // Step 6. Let newConnection be "yes" if forceNewConnection is true; otherwise "no".
 
     // Step 7. Switch on request’s mode:
+    #[cfg_attr(not(feature = "devtools"), allow(unused_variables))]
     let (response_stream, msg) = match &request.mode {
         // Let connection be the result of obtaining a WebSocket connection, given request’s current URL.
         RequestMode::WebSocket {

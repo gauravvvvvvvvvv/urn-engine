@@ -2,6 +2,7 @@
  * License, v. 2.0. If a copy of the MPL was not distributed with this
  * file, You can obtain one at https://mozilla.org/MPL/2.0/. */
 
+#[cfg(not(windows))]
 use std::ffi::OsStr;
 use std::{env, process};
 
@@ -287,6 +288,7 @@ pub fn spawn_multiprocess(_content: UnprivilegedContent) -> Result<Process, Erro
     process::exit(1);
 }
 
+#[cfg(not(windows))]
 fn setup_common<C: CommandMethods>(command: &mut C, token: String) {
     C::arg(command, "--content-process");
     C::arg(command, token);
@@ -301,6 +303,7 @@ fn setup_common<C: CommandMethods>(command: &mut C, token: String) {
 }
 
 /// A trait to unify commands launched as multiprocess with or without a sandbox.
+#[cfg(not(windows))]
 trait CommandMethods {
     /// A command line argument.
     fn arg<T>(&mut self, arg: T)
@@ -314,6 +317,7 @@ trait CommandMethods {
         U: AsRef<OsStr>;
 }
 
+#[cfg(not(windows))]
 impl CommandMethods for process::Command {
     fn arg<T>(&mut self, arg: T)
     where

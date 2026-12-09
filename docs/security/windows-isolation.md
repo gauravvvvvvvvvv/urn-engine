@@ -23,3 +23,14 @@ Sources: Servo pinned launcher and process manager, https://github.com/servo/ipc
 The multiprocess test now requires a positive host child-launch control and rejection of a descendant launch inside each real renderer before Servo IPC bootstrap, then verifies JS, pixels, child PID and shutdown. Run the guarded cached-crate integration script before this test. The registry archive is verified against the pinned checksum; no dependency version changes are allowed. See upstream/patches/windows-content-job/README.md.
 
 Remaining: token/ACL restrictions, secure handle brokering and IPC authentication, network restriction, actual renderer crash recovery, and kill-on-host-abort verification. No production sandbox claim.
+
+
+## Abrupt host-death acceptance test and IPC audit
+
+The custom multiprocess harness now runs its existing normal-shutdown fixture and then launches a second copy of itself as an isolated browser host. It waits for a positive JavaScript, pixel and actual child-PID result, terminates that host without graceful shutdown, and checks that all observed Servo content children disappear. A bounded readiness wait and RAII host guard prevent leaving the fixture host running on failure. This tests kill-on-job-close on the actual renderer path; it does not test a compromised child or recovery of a crashed renderer while the host stays alive. The harness prints per-PID working-set and private-memory bytes for the fixture. Shared pages make summed working sets unsuitable as unique RAM consumption.
+
+Pinned ipc-channel v0.23.0 Windows audit: create_duplex uses default named-pipe security attributes; OsIpcSender opens the server process for PROCESS_DUP_HANDLE; OutOfBandMessage::recover_handles opens the process named by its serialized target_process_id and uses DUPLICATE_SAME_ACCESS for channels and shared memory. Endpoint transfer and large-payload mapping need to be accounted for, not just initial bootstrap. Source: https://github.com/servo/ipc-channel/blob/v0.23.0/src/platform/windows/mod.rs .
+
+Before enabling restricted tokens: bind IPC bootstrap to a verified launched process, establish authenticated endpoint ownership, route handle transfers through an audited broker using retained process handles and explicit resource rights, eliminate peer-supplied PID authority and arbitrary handle selection, and test legitimate channel forwarding and shared-memory transfer along with malformed input. Chromium's sandbox uses privileged brokering; copying only its token settings would not address these Servo transport semantics. The existing transport is unchanged in this iteration. No token-confinement or security certification claim.
+
+All seven reported warnings are addressed by removing unused local imports or marking platform/feature-specific code with conditional compilation or narrowly scoped lint allowances. Devtools behavior is retained. Windows compilation and runtime results for this iteration remain pending.
