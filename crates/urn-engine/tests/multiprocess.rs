@@ -32,9 +32,14 @@ mod windows {
     use urn_engine::{EngineConfig, Event, Session, Url, ViewEvent, Viewport, start_offscreen};
 
     fn content_children() -> Vec<u32> {
+        // The inventory helper itself contains the pattern in its command line.
+        // Match the actual test executable as well as the parent and child flag.
+        let executable = std::env::current_exe().expect("current test executable");
+        let executable = executable.to_str().expect("Unicode test executable");
         let script = format!(
-            "$ErrorActionPreference='Stop'; Get-CimInstance Win32_Process -Filter 'ParentProcessId = {}' | Where-Object {{ $_.CommandLine -match ' --content-process ' }} | ForEach-Object {{ $_.ProcessId }}",
-            std::process::id()
+            "$ErrorActionPreference='Stop'; Get-CimInstance Win32_Process -Filter 'ParentProcessId = {}' | Where-Object {{ $_.ProcessId -ne $PID -and $_.ExecutablePath -eq '{}' -and $_.CommandLine -match '\\s--content-process\\s' }} | ForEach-Object {{ $_.ProcessId }}",
+            std::process::id(),
+            executable.replace('\'', "''")
         );
         let output = Command::new("powershell.exe")
             .args(["-NoProfile", "-NonInteractive", "-Command", &script])
@@ -82,6 +87,7 @@ mod windows {
             }
         });
 
+        assert!(content_children().is_empty(), "inventory must not count its own helper");
         let viewport = Viewport::new(320, 240, 1.0).unwrap();
         let mut session = start_offscreen(EngineConfig {
             experimental_multiprocess: true,
