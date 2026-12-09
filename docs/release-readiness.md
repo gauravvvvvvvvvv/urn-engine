@@ -974,3 +974,34 @@ Remove-Item Env:URN_ORIGIN_GUARD_TEST
 Remove-Item Env:URN_EXPERIMENTAL_ORIGIN_ALLOCATION
 ```
 Expected marker URN_REQUESTED_ORIGIN_REDIRECT_GUARD=PASS is not observed. **Release decision: NO-GO.** 672 tracked targets. No new Rust or Windows execution.
+
+
+## Owned attachment lifecycle and explicit host download — December 10, 2026
+
+Engine branch [engineering/owned-download-lifecycle](https://github.com/gauravvvvvvvvvv/urn-engine/tree/engineering/owned-download-lifecycle) (tip ca166821da5a3937df6d5bbec0467b0717d5291b), browser branch [engineering/owned-download-host](https://github.com/gauravvvvvvvvvv/urn/tree/engineering/owned-download-host) (tip 5b5d8421dfa4c3b1267b7b06ad1688925f0892cd). Engine commits implement OwnedDownload, active CancellationListener binding, one-shot registry/receiver ownership, independently latched ordinary-response suppression, bounded queues, explicit terminal-message receipt, and atomic cancellation-vs-publication arbitration. Claimed owned requests set NoStore, ServiceWorkersMode::None and RedirectMode::Error before fetch. Cancellation before claim is retained until claim or registration expiry; cancellation after claim signals the actual fetch listener. This is cooperative cancellation, not a guaranteed immediate OS socket close. No normal consumer receives the claimed owned body even on early failure. Existing mirror/exclusive APIs are not promoted to authenticated navigation grants.
+
+The explicit host-created attachment route calls a patched Servo NetworkManager through urn-engine Session, validates the URL against host request policy, creates a new RequestBuilder/UUID on the host, selects the volatile private resource thread, omits cookies/auth credentials and referrer, and dispatches exactly once with a discard-only ordinary callback. No renderer-supplied request ID or filesystem path. It is a new explicitly requested download, NOT a re-fetch or automatic interception of an in-flight navigation; automatic trusted navigation registration is still outstanding. Strictly accepts HTTP(S) GET with one attachment disposition and status 200, exact URL and validated decoded EOF. No redirected or authenticated downloads. The legacy Prefetch channel variant is used only to select DiscardFetch; NoStore is set on the builder even if a grant expires before claim. The network body may still be retained upstream; bounded callback copies do not prove bounded total memory. Cache bypass is not comprehensive profile/network state isolation.
+
+Browser opt-in feature owned-download adds address-bar Ctrl+Shift+Enter to open native Save As for the explicitly typed URL, before dispatch, and Ctrl+Shift+Backspace to request cancellation. Only one job, 64 MiB cap, ten-minute deadline, no auto-open. Worker checks cancellation at most every 100ms while waiting, validates sequence/count, then claims publication before calling existing NTFS ADS/no-replace sink. Job joins on normal host teardown; OS file I/O can block and crash cleanup or hostile-local path races remain unverified. Real vault or renderer isolation claims are unrelated and not granted. Browser completion and cancel status do not expose source URLs or paths.
+
+New Rust tests cover cancellation before/after claim, active listener state, publication arbitration, nonattachment rejection without renderer fallback, two real loopback transfers verifying exact body, request count, absent credential/referrer headers, no HTTP cache entry, and a browser worker test using native engine, NTFS zone marker, active partial-response cancellation and no staged file remaining. These tests were written, NOT compiled or executed. Two original-fetch and three host API Python synthetic patch installer tests actually passed, exact Git blobs ff2177bcc0c91ed306c5d8cbe53739a84ddc21b0 and 218e6d1e0183c563e46ef22dcc27ec2af46331af verified. Four exact pinned source blobs and replacement anchors checked. Rust workspace lockfiles were not regenerated.
+
+Separate pristine pinned Servo checkout; apply both disjoint patch installers (do not apply the earlier original-fetch installer on these same files):
+```powershell
+python "<urn-engine>/upstream/patches/original-fetch-stream/apply.py" --self-test
+python "<urn-engine>/upstream/patches/host-download-api/apply.py" --self-test
+python "<urn-engine>/upstream/patches/original-fetch-stream/apply.py" --source "<pristine pinned Servo checkout>"
+python "<urn-engine>/upstream/patches/host-download-api/apply.py" --source "<pristine pinned Servo checkout>"
+python "<urn-engine>/upstream/patches/original-fetch-stream/apply.py" --source "<pristine pinned Servo checkout>" --apply
+python "<urn-engine>/upstream/patches/host-download-api/apply.py" --source "<pristine pinned Servo checkout>" --apply
+Set-Location "<pristine pinned Servo checkout>"
+cargo check -p servo-net -p servo
+cargo test -p servo-net --lib urn_original_stream -- --nocapture --test-threads=1
+cargo test -p servo --test network_manager urn_direct_attachment -- --nocapture --test-threads=1
+```
+Reconcile net and libservo patched sources with existing content-blocking/redirect/profile overrides in the engine and browser integration worktrees; confirm cargo metadata resolves the same servo-net package identity for browser, engine and libservo. Exact installers intentionally refuse already-edited vendor files. From browser owned-download-host branch with sibling engine owned-download-lifecycle and prepared Windows toolchain:
+```powershell
+cargo test -p urn-browser --features owned-download owned_direct_attachment_native_engine_to_quarantined_sink -- --nocapture --test-threads=1
+cargo build -p urn-browser --features owned-download
+```
+Expected marker URN_OWNED_ATTACHMENT_NATIVE_SINK=PASS has not been observed. Run manual native Save As with controlled attachment endpoint; dismiss before dispatch (zero endpoint requests), approve new local NTFS filename, verify exact bytes/ADS, cancel stalled response, verify no published or staged file, reject existing filename and test normal shutdown. Repeat with a cacheable attachment URL and check cache inventory, verify no unexpected credential header. Do not ship the experimental feature by default. Remaining release gates: trusted automatic navigation identity/consent, full cache and backpressure behavior, actual socket cancellation, hostile renderer/OS confinement, native file/path race security, abnormal-process cleanup, licensing and merged release runtime. **Release decision: NO-GO.** 675 tracked targets. Eight Python installer tests passed in this continuation including the navigation guard; zero new Rust/Windows tests executed. No main changes.
