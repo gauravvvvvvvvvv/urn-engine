@@ -16,6 +16,8 @@ use urn_engine::{
 struct Fixture {
     port: u16,
     allowed: Arc<AtomicUsize>,
+    second: Arc<AtomicUsize>,
+    control: Arc<AtomicUsize>,
     denied: Arc<AtomicUsize>,
     stop: Arc<AtomicBool>,
     worker: Option<JoinHandle<()>>,
@@ -27,10 +29,13 @@ impl Fixture {
         listener.set_nonblocking(true).unwrap();
         let port = listener.local_addr().unwrap().port();
         let allowed = Arc::new(AtomicUsize::new(0));
+        let second = Arc::new(AtomicUsize::new(0));
+        let control = Arc::new(AtomicUsize::new(0));
         let denied = Arc::new(AtomicUsize::new(0));
         let stop = Arc::new(AtomicBool::new(false));
         let (allowed_count, denied_count, shutdown) =
             (allowed.clone(), denied.clone(), stop.clone());
+        let (second_count, control_count) = (second.clone(), control.clone());
         let worker = thread::spawn(move || {
             while !shutdown.load(Ordering::Relaxed) {
                 let (mut stream, _) = match listener.accept() {
@@ -65,7 +70,14 @@ impl Fixture {
                         headers = format!("Location: http://127.0.0.1:{port}/blocked\r\n");
                         String::new()
                     }
-                    "/second" => String::from("<!doctype html><title>second</title>"),
+                    "/second" => {
+                        second_count.fetch_add(1, Ordering::Relaxed);
+                        String::from("<!doctype html><title>second</title>")
+                    }
+                    "/control" => {
+                        control_count.fetch_add(1, Ordering::Relaxed);
+                        String::from("control reached")
+                    }
                     "/fixture" => {
                         allowed_count.fetch_add(1, Ordering::Relaxed);
                         format!(
@@ -75,14 +87,24 @@ impl Fixture {
                             <script>
                             Promise.allSettled([
                                 fetch("http://127.0.0.1:{port}/blocked"),
-                                fetch("/redirect")
+                                fetch("/redirect"),
+                                fetch("/control").then(response => response.text())
                             ]).then(results => {{
-                                document.title = results.every(result => result.status === "rejected")
+                                document.title = results[0].status === "rejected" &&
+                                    results[1].status === "rejected" &&
+                                    results[2].status === "fulfilled" &&
+                                    results[2].value === "control reached"
                                     ? "fixture ready"
                                     : "unexpected request";
                             }});
                             </script>"#
                         )
+                    }
+                    path if path.strip_prefix("/stress-").is_some_and(|n| {
+                        !n.is_empty() && n.bytes().all(|byte| byte.is_ascii_digit())
+                    }) => {
+                        let title = &path[1..];
+                        format!("<!doctype html><title>{title}</title>")
                     }
                     _ => String::new(),
                 };
@@ -104,6 +126,8 @@ impl Fixture {
         Self {
             port,
             allowed,
+            second,
+            control,
             denied,
             stop,
             worker: Some(worker),
@@ -209,6 +233,7 @@ fn real_servo_loads_blocks_paints_and_manages_views() {
     });
     let fixture_loaded = navigation_started.elapsed();
     assert_eq!(fixture.allowed.load(Ordering::Relaxed), 1);
+    assert_eq!(fixture.control.load(Ordering::Relaxed), 1);
     assert_eq!(fixture.denied.load(Ordering::Relaxed), 0);
     session.present(first).unwrap();
     session.request_screenshot(first).unwrap();
@@ -231,6 +256,14 @@ fn real_servo_loads_blocks_paints_and_manages_views() {
     wait_for(&mut session, |event| {
         matches!(event, Event::View { id, event: ViewEvent::TitleChanged(Some(title)) }
             if id == first && title == "second")
+    });
+    let before_reload = fixture.second.load(Ordering::Relaxed);
+    session.reload(first).unwrap();
+    wait_for(&mut session, |event| {
+        matches!(event, Event::View {
+            id,
+            event: ViewEvent::LoadState(urn_engine::NavigationState::Complete),
+        } if id == first && fixture.second.load(Ordering::Relaxed) > before_reload)
     });
     session.back(first).unwrap();
     wait_for(&mut session, |event| {
@@ -270,6 +303,59 @@ fn real_servo_loads_blocks_paints_and_manages_views() {
         ),
         Err(EngineError::InvalidInput)
     );
+    // Optional local stress workload. It is intentionally opt-in so the
+    // basic integration check remains suitable for every development build.
+    if std::env::var_os("URN_ENGINE_STRESS").is_some() {
+        let start = Instant::now();
+        let mut durations = Vec::with_capacity(1000);
+        for i in 0..1000 {
+            let iteration = Instant::now();
+            // Alternate title/URL to ensure the event belongs to this load.
+            let title = format!("stress-{i}");
+            let url = fixture.url(&format!("/{title}"));
+            session.navigate(views[1], &url).unwrap();
+            wait_for(&mut session, |event| {
+                matches!(event, Event::View {
+                    id, event: ViewEvent::TitleChanged(Some(observed))
+                } if id == views[1] && observed == title)
+            });
+            durations.push(iteration.elapsed());
+        }
+        durations.sort_unstable();
+        println!(
+            "1000 navigations: total {:?}, median {:?}, p95 {:?}",
+            start.elapsed(), durations[499], durations[949]
+        );
+        let start = Instant::now();
+        for _ in 0..500 {
+            let id = session.create_view(viewport).unwrap();
+            session.destroy_view(id).unwrap();
+            for event in session.poll() {
+                assert!(
+                    !matches!(event, Event::BackendError(_) | Event::View {
+                        event: ViewEvent::Crashed, ..
+                    }),
+                    "backend failure during view lifecycle stress"
+                );
+            }
+        }
+        println!("500 view lifecycle cycles: {:?}", start.elapsed());
+        let start = Instant::now();
+        for i in 0..1000 {
+            let viewport = Viewport::new(320 + i % 20, 240 + i % 10, 1.0).unwrap();
+            session.resize(views[1], viewport).unwrap();
+            session.present(views[1]).unwrap();
+            for event in session.poll() {
+                assert!(
+                    !matches!(event, Event::BackendError(_) | Event::View {
+                        event: ViewEvent::Crashed, ..
+                    }),
+                    "backend failure during resize stress"
+                );
+            }
+        }
+        println!("1000 resize cycles: {:?}", start.elapsed());
+    }
     for id in views {
         session.destroy_view(id).unwrap();
     }
