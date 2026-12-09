@@ -121,6 +121,8 @@ impl RequestPolicy {
 #[derive(Default)]
 pub struct EngineConfig {
     pub policy: RequestPolicy,
+    /// Dedicated existing normal-profile directory, never passed by a temporary host.
+    pub persistent_profile: Option<std::path::PathBuf>,
     /// Experimental content subprocesses; not a Windows security sandbox.
     /// The executable must dispatch Servo's --content-process entry point.
     pub experimental_multiprocess: bool,
@@ -328,6 +330,7 @@ pub trait Session {
     fn focus(&mut self, id: ViewId, focused: bool) -> Result<(), EngineError>;
     fn resize(&mut self, id: ViewId, viewport: Viewport) -> Result<(), EngineError>;
     fn input(&mut self, id: ViewId, input: Input) -> Result<(), EngineError>;
+    fn set_page_zoom(&mut self, _id: ViewId, _zoom: f32) -> Result<(), EngineError> { Err(EngineError::Unsupported) }
     fn request_screenshot(&mut self, id: ViewId) -> Result<(), EngineError>;
     fn present(&mut self, id: ViewId) -> Result<(), EngineError>;
     fn poll(&mut self) -> Vec<Event>;
