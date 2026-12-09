@@ -14,9 +14,9 @@
 | Broker policy | engineering/renderer-broker-policy | Bounded authorization ledger and regression tests; not wired to OS handle duplication |
 | Native browser | urn: engineering/native-browser | Native host port, tabs, URL session, bookmarks/history, file-sink primitive, tests; no new Windows compile |
 | Profile browser | urn: engineering/profile-controls | Experimental site profile and page zoom wiring, requires profile engine ancestry/override |
-| Release audit | engineering/release-audit | 650-item tracker and inventory generator; two synthetic Python tests passed in Linux (blob f101ad9ebc476b21866c0f2c8a5dd2d8479910ea) |
+| Release audit | engineering/release-audit | 652-item tracker and inventory generator; two synthetic Python tests passed in Linux (blob f101ad9ebc476b21866c0f2c8a5dd2d8479910ea) |
 
-The [capability tracker](../architecture/capability-tracker.csv) preserves 167 historical entries and now adds 483 detailed targets. Component-level references are not assertions of implementation or complete file-level source review. The new acceptance status cells distinguish unassessed, implemented, test-written, previously verified and actually executed synthetic tests. No individual added target is credited as Windows-verified.
+The [capability tracker](../architecture/capability-tracker.csv) preserves 167 historical entries and now adds 485 detailed targets. Component-level references are not assertions of implementation or complete file-level source review. The new acceptance status cells distinguish unassessed, implemented, test-written, previously verified and actually executed synthetic tests. No individual added target is credited as Windows-verified.
 
 ## Required Muse / Windows execution sequence
 
@@ -511,3 +511,63 @@ The staged feature manifest must include response-metadata. Expected new native 
 The current metadata observer is not a response-stream download implementation. Original navigation response ownership, trusted attachment decision, bounded byte transfer and cancellation to the existing receiver remain missing. A secure autofill implementation still needs trusted committed-document/field identity and typed mutation in a confined process, not arbitrary evaluation. DevTools actor transport is not implemented; the existing listener remains disabled. CSS masking is not integrated into display-list or WebRender, live WebView reassignment is not implemented, and site-process isolation and physical renderer confinement remain unresolved. None of these gates are waived by the metadata or profile changes.
 
 **Release decision: NO-GO.** The tracker contains 650 acceptance targets, not 650 completed features. No Windows or production release certification was obtained in this batch.
+
+
+## Local actor transport and exact WPT coverage — December 10, 2026
+
+The existing Windows acceptance run was not interrupted. No new Windows result was received. The following work is committed independently of main.
+
+| Workstream | Implementation | Compiled / tested | Windows verified / release-ready |
+|---|---|---|---|
+| [Local actor transport](https://github.com/gauravvvvvvvvvv/urn-engine/tree/engineering/local-actor-transport) | Actual pinned upstream source transformations for existing Servo actor dispatcher, in-process bounded bidirectional capability channels, consent gate, revocation and builder endpoint; no TCP listener in local path | 25 unique source anchors checked against pinned revision; 3 Python patch-installer tests actually passed; Rust uncompiled and actor tests unexecuted | No / No |
+| [WPT exact shard coverage](scripts/wpt-shards.py) | Deterministic enabled-test shards from list-tests-json; explicit disabled counts; exact coverage aggregation and configuration matching | 3 Python tests actually passed; no actual WPT browser execution | No / No |
+
+Executed locally in the Linux container using Python 3.13.5. The tested source blobs were verified after commit:
+- local-actor-transport/apply.py: 2bde7ec4eae4b6cd778db6fa23122fed1026b95a — 3 tests passed.
+- scripts/wpt-shards.py: 787923a87c6bce8f84e66139fb2f0fe116740598 — 3 tests passed.
+
+No rustc or cargo executable was available in the current container. The Python tests are synthetic tooling evidence, not browser or actor execution evidence. No performance or multimedia claim was added.
+
+### Local actor transport scope and acceptance
+
+The patch adapts pinned [DevTools protocol](https://github.com/servo/servo/blob/4e136d8ef31b7c4748fbfac606ca463f3efd7537/components/devtools/protocol.rs), [actor dispatcher](https://github.com/servo/servo/blob/4e136d8ef31b7c4748fbfac606ca463f3efd7537/components/devtools/actor.rs), [server instance](https://github.com/servo/servo/blob/4e136d8ef31b7c4748fbfac606ca463f3efd7537/components/devtools/lib.rs) and [Servo builder](https://github.com/servo/servo/blob/4e136d8ef31b7c4748fbfac606ca463f3efd7537/components/servo/servo.rs). The local endpoint is a process-local capability pair; neither side has a public socket address, neither queue accepts arbitrary renderer IPC, and the frontend is non-cloneable and non-serializable. The trusted embedder must obtain explicit consent before creating the pair. Each direction is bounded to eight packets of at most 1 MiB; serialization is bounded while writing. Queue exhaustion or disconnected peer revokes the capability. Raw protocol packet, control-message and malformed dispatcher-request logging is removed at the patched boundaries. The local path skips TcpListener creation and rejects TCP AddClient messages. The normal upstream remote path remains in the patch for compatibility; URN must continue to leave its remote listener disabled.
+
+The patch does not implement the native consent prompt or frontend in URN, target-scoped authority, in-flight operation cancellation, process confinement, or complete actor/source/network retention cleanup. Debugger actor data can contain page secrets, and upstream actors may still log or retain sensitive data at other locations. Treat this as an isolated synthetic-debugging experiment only. Do not connect it to real accounts or private profiles. It must not be represented as a production-safe debugger. The existing URN Cargo.lock does not include servo-devtools or servo-devtools-traits; the actual dependency graph and source overrides must be reviewed before opting in. No automatic lock regeneration was performed.
+
+Use a separate pinned Servo upstream checkout, not the existing Muse engine vendor trees, for the initial compile gate. The installer checks the exact Git revision and five upstream Git blobs, validates every anchor before any write, backs up changed files and refuses unexpected modifications. Review any checkout line-ending transformations; use a worktree preserving exact upstream LF bytes. Run in the existing prepared Rust toolchain where available:
+
+```powershell
+python "<urn-engine>/upstream/patches/local-actor-transport/apply.py" --self-test
+python "<urn-engine>/upstream/patches/local-actor-transport/apply.py" --source "<isolated pinned Servo checkout>"
+# Only after successful preflight:
+python "<urn-engine>/upstream/patches/local-actor-transport/apply.py" --source "<isolated pinned Servo checkout>" --apply
+Set-Location "<isolated pinned Servo checkout>"
+cargo test -p servo-devtools --lib urn_local -- --nocapture
+cargo check -p servo --features devtools
+```
+
+Expected Rust tests include consent_round_trip_revocation_and_no_socket, bounded_queues_and_packet_schema, and local_transport_dispatches_real_root_actor. The latter sends listTabs through the real RootActor registry and checks the reply. These tests are written, not executed. A successful root actor test does not prove debugger pause/resume, breakpoint support, actor teardown, or native Windows UI behavior. Those remain separate acceptance gates. Do not enable the remote preference to circumvent an integration failure.
+
+### WPT coverage execution preparation
+
+The pinned runner supports --list-tests-json and --include-file (URL prefixes), as verified in wptrunner.py and wptcommandline.py. The new tool parses the runner's nested subsuite/test-type/test-ID listing, requires one subsuite, separates disabled IDs, sorts and round-robins enabled IDs into at most 256 deterministic shards. Each shard's exact observed IDs are checked against its plan because include-file entries are interpreted as prefixes and can select extra tests. Every report must carry the same complete run_info, including revision and OS. Missing/extra/skipped IDs block coverage acceptance; FAIL/CRASH/TIMEOUT remain real outcomes rather than disappearing from the merged report. Disabled tests remain counted separately and are not deemed executed.
+
+Use the same pinned runner and matched WPT-compatible binaries and configuration, not the ordinary URN native GUI executable unless its WPT/WebDriver integration is actually supported. First obtain clean JSON from the runner's --list-tests-json output (retain the original output and logs separately). Use the revision value that the runner records in run_info; do not substitute the engine commit if it is different. Keep a common selection for baseline and candidate and record exact executable hashes outside the report. Example with two shards:
+
+```powershell
+python scripts/wpt-shards.py --self-test
+python scripts/wpt-shards.py plan --listing "<clean listing.json>" --revision "<WPT run_info revision>" --shards 2 --output-dir "<new plan directory>"
+# In the pinned Servo checkout, repeat for each include file and each matched binary:
+python mach test-wpt --bin "<WPT-compatible binary>" --include-file "<plan>/shard-001.txt" --log-wptreport "<new shard-001.json>"
+python mach test-wpt --bin "<WPT-compatible binary>" --include-file "<plan>/shard-002.txt" --log-wptreport "<new shard-002.json>"
+# Back in URN's engine checkout:
+python scripts/wpt-shards.py aggregate --plan "<plan>/plan.json" --report "<shard-001.json>" --report "<shard-002.json>" --output "<new aggregate.json>"
+```
+
+Check the pinned runner's actual --help and use the same explicit profile, headless/multiprocess and test-type options for listing and execution. The aggregate output is compatible with compare-wpt.py for the selected tests; run it separately on complete baseline and candidate aggregates. A successful coverage gate only means every selected enabled test was reported as executed, not that they passed. No actual WPT selection or result was executed here. WPT runner setup, URN harness compatibility, disabled-suite review, repeated runs and real multimedia/codec verification remain open.
+
+### Outstanding release gates
+
+Trusted document-bound typed autofill mutation, original-response byte ownership and download handoff, actual CSS masking display-list/WebRender integration, origin-aware renderer confinement and site-process isolation, live WebView reparenting and native tab dragging remain unfinished. The local actor transport is source-level upstream adaptation, not an integrated native debugger. Multimedia, actual endurance and matched performance measurements, production installer and publication are not certified. The existing signed-preview installation and update ceremony documentation remain available; no production key or release was created.
+
+**Release decision: NO-GO.** 652 tracked targets are not a completion percentage. Six Python tests passed in this batch; none of the new browser source was compiled or Windows-verified.
