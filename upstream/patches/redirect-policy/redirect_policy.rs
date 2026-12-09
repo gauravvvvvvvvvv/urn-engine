@@ -61,6 +61,9 @@ impl Drop for Server {
 }
 
 fn serve(mut stream: TcpStream, requests: &Mutex<Vec<String>>, denied_url: Option<&str>) -> std::io::Result<()> {
+    // Winsock accept can inherit FIONBIO from the nonblocking listener.
+    // Restore blocking mode on the accepted stream before reading HTTP.
+    stream.set_nonblocking(false)?;
     stream.set_read_timeout(Some(Duration::from_secs(3)))?;
     stream.set_write_timeout(Some(Duration::from_secs(3)))?;
     let path = {
@@ -113,6 +116,8 @@ fn actual_redirect_targets_are_checked() {
     let denied_url = denied.url("/blocked");
     let mut probe = TcpStream::connect(denied.address).unwrap();
     probe.set_read_timeout(Some(Duration::from_secs(3))).unwrap();
+    // Exercise acceptance before request bytes arrive (the Winsock race).
+    thread::sleep(Duration::from_millis(50));
     write!(probe, "GET /blocked HTTP/1.1\r\nHost: {}\r\nConnection: close\r\n\r\n", denied.address).unwrap();
     let mut response = String::new();
     probe.read_to_string(&mut response).unwrap();
