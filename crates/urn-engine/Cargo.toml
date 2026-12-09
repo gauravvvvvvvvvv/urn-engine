@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [features]
+persistent-profile = ["servo-backend", "dep:servo_storage"]
 servo-multiprocess = ["servo-backend", "servo/multiprocess"]
 brave-content-blocking = ["servo-backend", "dep:servo_net"]
 servo-backend = ["dep:dpi", "dep:euclid", "dep:raw-window-handle", "dep:servo"]
@@ -17,6 +18,8 @@ euclid = { version = "0.22", optional = true }
 raw-window-handle = { version = "0.6", optional = true }
 
 [target.'cfg(windows)'.dependencies]
+# Feature marker exists only on the verified local storage override.
+servo_storage = { package = "servo-storage", version = "=0.8.0", optional = true, features = ["urn-profile-isolation"] }
 servo_net = { package = "servo-net", version = "=0.8.0", optional = true, features = ["urn-content-blocking"] }
 servo = { version = "=0.8.0", optional = true, default-features = false, features = ["bundled", "clipboard", "js_jit", "no-wgl", "subtlecrypto"] }
 
