@@ -107,6 +107,19 @@ impl Fixture {
                         headers = format!("Location: http://127.0.0.2:{denied_port}/blocked\r\n");
                         String::new()
                     }
+                    "/urn-same-origin-redirect" => {
+                        status = "302 Found";
+                        headers = String::from("Location: /second\r\n");
+                        String::new()
+                    }
+                    path if path.starts_with("/urn-cross-origin-redirect?port=") => {
+                        let destination = path.strip_prefix("/urn-cross-origin-redirect?port=")
+                            .and_then(|value| value.parse::<u16>().ok()).unwrap();
+                        redirect_count.fetch_add(1, Ordering::Relaxed);
+                        status = "302 Found";
+                        headers = format!("Location: http://127.0.0.1:{destination}/second\r\n");
+                        String::new()
+                    }
                     "/second" => {
                         second_count.fetch_add(1, Ordering::Relaxed);
                         String::from("<!doctype html><title>second</title>")
@@ -380,6 +393,50 @@ fn real_servo_loads_blocks_paints_and_manages_views() {
         matches!(event, Event::View { id, event: ViewEvent::TitleChanged(Some(title)) }
             if id == first && title == "second")
     });
+    if std::env::var_os("URN_ORIGIN_GUARD_TEST").is_some() {
+        // Both origins use the same host: the existing host deny list cannot
+        // explain blocking a different port. Prove the target is reachable.
+        let target = cross_origin.url("/second");
+        session.navigate(first, &target).unwrap();
+        wait_for(&mut session, "direct cross-origin positive control", |event| {
+            matches!(event, Event::View { id, event: ViewEvent::UrlChanged(url) }
+                if id == first && url == target)
+        });
+        assert!(cross_origin.second.load(Ordering::Relaxed) > 0);
+        session.navigate(first, &fixture.url("/urn-same-origin-redirect")).unwrap();
+        wait_for(&mut session, "same-origin redirect positive control", |event| {
+            matches!(event, Event::View { id, event: ViewEvent::UrlChanged(url) }
+                if id == first && url == fixture.url("/second"))
+        });
+        let before = cross_origin.second.load(Ordering::Relaxed);
+        let redirects_before = fixture.redirects.load(Ordering::Relaxed);
+        session.navigate(first, &fixture.url(&format!("/urn-cross-origin-redirect?port={}", cross_origin.port))).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(10);
+        let mut served_at = None;
+        while Instant::now() < deadline {
+            for event in session.poll() {
+                assert!(!matches!(&event, Event::BackendError(_) | Event::View {
+                    event: ViewEvent::Crashed, .. }), "backend failed during redirect guard");
+                assert!(!matches!(&event, Event::View { id, event: ViewEvent::UrlChanged(url) }
+                    if *id == first && *url == target), "cross-origin document committed");
+            }
+            assert_eq!(cross_origin.second.load(Ordering::Relaxed), before, "redirect destination reached");
+            if fixture.redirects.load(Ordering::Relaxed) > redirects_before {
+                let started = served_at.get_or_insert_with(Instant::now);
+                if started.elapsed() >= Duration::from_secs(2) { break; }
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(served_at.is_some_and(|t| t.elapsed() >= Duration::from_secs(2)),
+            "redirect response was not observed for the full test window");
+        session.navigate(first, &fixture.url("/second")).unwrap();
+        wait_for(&mut session, "same-origin navigation recovery after rejection", |event| {
+            matches!(event, Event::View { id, event: ViewEvent::LoadState(urn_engine::NavigationState::Complete) }
+                if id == first)
+        });
+        assert_eq!(cross_origin.second.load(Ordering::Relaxed), before);
+        println!("URN_REQUESTED_ORIGIN_REDIRECT_GUARD=PASS");
+    }
     let before_reload = fixture.second.load(Ordering::Relaxed);
     session.reload(first).unwrap();
     wait_for(&mut session, "reload completion", |event| {
