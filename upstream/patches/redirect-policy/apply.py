@@ -5,6 +5,7 @@ import argparse
 import copy
 import hashlib
 import os
+import re
 from pathlib import Path, PurePosixPath
 import shutil
 import subprocess
@@ -86,6 +87,24 @@ def manifest_patch(s):
     tomllib.loads(s)
     return s
 
+def rewrite_lock_source(data):
+    # Preserve the existing resolution. A unique same-version patch changes
+    # only the source identity of servo-net.
+    s = text(data)
+    blocks = s.split('[[package]]')
+    matches = [i for i, block in enumerate(blocks[1:], 1)
+               if re.search(r'^name = "servo-net"$', block, re.M)]
+    require(len(matches) == 1, 'Ambiguous servo-net lock entry')
+    index = matches[0]
+    block = blocks[index]
+    block = replace_once(block, f'source = "{REGISTRY}"\n', '')
+    block = replace_once(block, f'checksum = "{CHECKSUM}"\n', '')
+    blocks[index] = block
+    result = encode('[[package]]'.join(blocks), data)
+    verify_lock(tomllib.loads(s), tomllib.loads(text(result)))
+    return result
+
+
 def packages(lock):
     return sorted(lock['package'], key=lambda p: (p['name'], p['version'], p.get('source', '')))
 
@@ -128,6 +147,7 @@ def main():
     anchor = '    /// Servo v0.8.0 reports the original URL again for redirect hops.'
     changed = {
         manifest: encode(manifest_patch(text(original[manifest])), original[manifest]),
+        lock: rewrite_lock_source(original[lock]),
         api: encode(replace_once(api_text, anchor, METHOD + anchor), original[api]),
         backend: encode(replace_once(text(original[backend]),
                        'policy.allows_fetch(url, request.is_redirect)',
@@ -166,9 +186,16 @@ def main():
             for p, value in changed.items():
                 p.parent.mkdir(parents=True, exist_ok=True)
                 p.write_bytes(value)
-            subprocess.run(['cargo', 'update', '--offline', '-p', 'servo-net', '--precise', VERSION],
-                           cwd=root, check=True)
+            # Validate Cargo's actual resolution without changing any pinned dependency.
+            result = subprocess.run(
+                ['cargo', 'metadata', '--locked', '--offline', '--format-version', '1',
+                 '--filter-platform', 'x86_64-pc-windows-msvc'],
+                cwd=root, stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True,
+                encoding='utf-8', errors='replace')
+            require(result.returncode == 0,
+                    'Cargo rejected the preserved lockfile: ' + result.stderr.strip())
             verify_lock(before, tomllib.loads(lock.read_text(encoding='utf-8')))
+            require(lock.read_bytes() == changed[lock], 'Cargo modified the locked resolution')
         except BaseException:
             for p, value in original.items():
                 if value is None:
