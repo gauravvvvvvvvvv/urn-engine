@@ -948,3 +948,29 @@ cargo test -p servo-constellation urn_origin_allocation_tests -- --nocapture
 Remove-Item Env:URN_EXPERIMENTAL_ORIGIN_ALLOCATION
 ```
 Package and feature resolution must be checked against the prepared pinned workspace. Rebuild both script and constellation consistently; the flag is compile-time. Do not treat the key tests as process-isolation tests. **Release decision: NO-GO.** 671 tracked targets, not a completion percentage. Across this continuation nine synthetic Python patch-installer tests passed; zero new Rust/native/browser tests were executed. No main branch changed.
+
+
+## Requested-origin navigation response rejection — December 10, 2026
+
+Branch [engineering/navigation-origin-guard](https://github.com/gauravvvvvvvvvv/urn-engine/tree/engineering/navigation-origin-guard), commits 3b8d4ce1505be2de5c4ffd22d974f712451eb862, 0845328725ad1ccb118b75beda514cc756d9d8f5 and 9780b214db9e0b1b92553d615c89059e76072e94. Combined patch extends the requested-origin allocation experiment at ScriptThread::handle_navigation_response, before redirect continuation or parser/document creation. In the opt-in build, compare the original requested URL with the response final URL and any HTTP(S) redirect target; exact HTTP(S) tuple origin is required, while non-network URLs must match exactly. On mismatch, remove the in-progress load, terminate its fetch controller, remove the provisional parser context, and send AbortLoadUrl through the existing constellation path. This denies navigation rather than migrating/replaying a request and intentionally breaks cross-origin redirects. This is a cooperative script-side guard, not a privileged committed-origin lock: a compromised renderer can bypass it, and final response metadata may already have reached the renderer. Direct network/worker/storage origin checks, authenticated IPC, opaque/inherited origins, redirect handling in the privileged network layer and Windows confinement remain mandatory.
+
+The new script-thread source blob 0519cea753e6ab2a872a21aee66606abfe1ba222 and three new anchors were checked; combined manifest includes the earlier allocation patch. Three synthetic Python installer tests executed successfully; the tested Git blob cc48553731411c5f191064a986a37c002f6a6bd1 exactly matches the commit. Rust key tests and optional engine offscreen acceptance were written, not run. Offscreen fixture demonstrates same-host/different-port reachability and same-origin redirect positive controls; requires zero target requests within a bounded observation window after the cross-origin redirect is served and a subsequent successful navigation. This is not a process identity or proof of all redirect races.
+
+Separate pristine pinned Servo checkout; do not apply overlapping origin-allocation/profile patches:
+```powershell
+python "<urn-engine>/upstream/patches/navigation-origin-guard/apply.py" --self-test
+python "<urn-engine>/upstream/patches/navigation-origin-guard/apply.py" --source "<pristine pinned Servo checkout>"
+python "<urn-engine>/upstream/patches/navigation-origin-guard/apply.py" --source "<pristine pinned Servo checkout>" --apply
+Set-Location "<pristine pinned Servo checkout>"
+$env:URN_EXPERIMENTAL_ORIGIN_ALLOCATION = "1"
+cargo check -p servo-constellation -p servo-script
+cargo test -p servo-script --lib urn_navigation_origin_tests -- --nocapture
+```
+Then reconcile both patched crates into the URN resolved dependency graph (confirm cargo metadata), keep the compile-time flag set, and run from the navigation-origin-guard engine branch in the prepared Windows environment:
+```powershell
+$env:URN_ORIGIN_GUARD_TEST = "1"
+cargo test -p urn-engine --features servo-backend --test offscreen -- --nocapture
+Remove-Item Env:URN_ORIGIN_GUARD_TEST
+Remove-Item Env:URN_EXPERIMENTAL_ORIGIN_ALLOCATION
+```
+Expected marker URN_REQUESTED_ORIGIN_REDIRECT_GUARD=PASS is not observed. **Release decision: NO-GO.** 672 tracked targets. No new Rust or Windows execution.
