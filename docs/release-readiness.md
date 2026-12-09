@@ -1005,3 +1005,29 @@ cargo test -p urn-browser --features owned-download owned_direct_attachment_nati
 cargo build -p urn-browser --features owned-download
 ```
 Expected marker URN_OWNED_ATTACHMENT_NATIVE_SINK=PASS has not been observed. Run manual native Save As with controlled attachment endpoint; dismiss before dispatch (zero endpoint requests), approve new local NTFS filename, verify exact bytes/ADS, cancel stalled response, verify no published or staged file, reject existing filename and test normal shutdown. Repeat with a cacheable attachment URL and check cache inventory, verify no unexpected credential header. Do not ship the experimental feature by default. Remaining release gates: trusted automatic navigation identity/consent, full cache and backpressure behavior, actual socket cancellation, hostile renderer/OS confinement, native file/path race security, abnormal-process cleanup, licensing and merged release runtime. **Release decision: NO-GO.** 675 tracked targets. Eight Python installer tests passed in this continuation including the navigation guard; zero new Rust/Windows tests executed. No main changes.
+
+
+## Batch 98 — document-bound restricted native inspection
+
+Engine branch [engineering/document-source-inspector](https://github.com/gauravvvvvvvvvv/urn-engine/tree/engineering/document-source-inspector), browser branch [engineering/document-source-inspector](https://github.com/gauravvvvvvvvvv/urn/tree/engineering/document-source-inspector). Engine tip afa16c8; browser tip 86575a4. The new local capability bypasses reusable generic actor dispatch, identifies a committed top-level pipeline plus generation, and exposes a bounded non-worker source list only after explicit bind. A navigation start or subsequent commit invalidates the prior generation. Host-side typed frontend redacts credentials, queries and fragments from displayed HTTP(S) URLs, drains cancelled outstanding replies, and refuses a second outstanding request. Native preview requires URN_DOCUMENT_INSPECTOR=1 and affirmative native consent; persistent site/session/library and experimental multiprocess modes are rejected. Focus the primary address bar and press Ctrl+Shift+I after a page has loaded. Panel contents are ephemeral and cleared on navigation/switch/other chrome actions. No arbitrary actor dispatch, execution control, source contents or debugger listener in this mode.
+
+**Evidence:** verified all five pinned upstream blob identities and 33 unique sequential replacement anchors against revision 4e136d8ef31b7c4748fbfac606ca463f3efd7537 (manifest blob 9a3831e7a7fa8eb3294129c5d2da3fbf660e3696). Three exact installer self-tests executed locally and passed, installer blob 2bde7ec4eae4b6cd778db6fa23122fed1026b95a. Rust regression tests written but not compiled/run. Source ownership includes pipeline-indexed non-worker registrations; real event ordering and destruction/closure handling still require runtime checks. Same-URL generation revocation is tested in Rust source, not observed in a live browser.
+
+### Windows acceptance (prepared toolchain and matching branches)
+
+```powershell
+python "<urn-engine>/upstream/patches/local-actor-transport/apply.py" --self-test
+python "<urn-engine>/upstream/patches/local-actor-transport/apply.py" --source "<pristine pinned Servo checkout>"
+python "<urn-engine>/upstream/patches/local-actor-transport/apply.py" --source "<pristine pinned Servo checkout>" --apply
+Set-Location "<pristine pinned Servo checkout>"
+cargo check -p servo-devtools -p servo
+cargo test -p servo-devtools --lib urn_document_tests -- --nocapture --test-threads=1
+Set-Location "<urn-engine>"
+cargo test -p urn-engine --features local-debugger document_inspector -- --nocapture
+Set-Location "<urn>"
+cargo build -p urn-browser --features local-debugger
+$env:URN_DOCUMENT_INSPECTOR="1"
+cargo run -p urn-browser --features local-debugger -- "http://127.0.0.1:<fixture-port>/"
+```
+
+Reconcile local overrides with previous patches first; no blind replacement of modified vendor source. Serve distinct scripts from controlled fixture pages in two tabs; inspect each separately, reload same URL, navigate before a reply, restore history, close target, switch tabs during inspection, and reject consent. Verify only bound document sources are visible and cancelled/stale results are absent; verify no listening debugger port. Try worker scripts and a URL with query/fragment and check omission/redaction. Confirm persistent/multiprocess combinations refuse startup. Full normal-browser debugger remains **PARTIAL**: Servo interrupt/resume operate at script-event-loop scope; document-scoped breakpoints, stepping, pause/resume and trusted renderer boundary require further real implementation and testing. Do not promote to release-ready. **NO-GO.** 677 tracked targets; 3 additional installer tests passed; zero additional Rust/Windows executions. No main changes.
