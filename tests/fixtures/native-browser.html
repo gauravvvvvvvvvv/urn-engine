@@ -1,0 +1,29 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>URN native loading</title>
+<style>
+body{font:18px system-ui;margin:32px;color:#22303a;background:#f4f7f6}
+main{max-width:720px}input,button,textarea{font:inherit;padding:8px}
+label{display:block;margin:18px 0}output{display:block;margin:12px 0}
+.space{height:100vh;background:linear-gradient(#f4f7f6,#cadfd4)}
+</style>
+<main>
+<h1>URN native browser fixture</h1>
+<p id="page"></p>
+<a href="/a">Page A</a> | <a href="/b">Page B</a>
+<label>Keyboard / clipboard / IME <input id="text" autocomplete="off"></label>
+<button id="click">Click me</button><output id="count">0 clicks</output>
+<output id="echo"></output>
+<p>Scroll down to confirm native wheel input and repaint.</p>
+<div class="space"></div><p id="bottom">Bottom of the page.</p>
+</main>
+<script>
+const name = location.pathname === '/b' ? 'B' : 'A';
+document.getElementById('page').textContent = 'Page ' + name;
+document.title = 'URN Native ' + name;
+const input = document.getElementById('text');
+input.addEventListener('input', () => document.getElementById('echo').textContent = input.value);
+let clicks = 0;
+document.getElementById('click').addEventListener('click', () =>
+  document.getElementById('count').textContent = (++clicks) + ' clicks');
+</script>

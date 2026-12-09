@@ -1,7 +1,8 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use std::error::Error;
-use std::sync::Arc;
+use std::collections::HashSet;
+use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
 
 use keyboard_types::{
     Code, CompositionEvent, CompositionState, Key, KeyState, Location, Modifiers, NamedKey,
@@ -72,7 +73,12 @@ impl ApplicationHandler<HostEvent> for App {
     fn user_event(&mut self, _: &ActiveEventLoop, event: HostEvent) {
         let Some(host) = &mut self.host else { return };
         match event {
-            HostEvent::Wake => host.poll(),
+            HostEvent::Wake => {
+                // Clear before polling, so notifications produced while draining
+                // the engine can enqueue another host event without being lost.
+                host.wake_pending.store(false, Ordering::Release);
+                host.poll();
+            },
             HostEvent::Command(command) => {
                 if let Err(error) = host.command(command) {
                     host.toolbar.status(&error.to_string());
@@ -124,6 +130,8 @@ struct Host {
     occluded: bool,
     minimized: bool,
     composing: bool,
+    wake_pending: Arc<AtomicBool>,
+    consumed_shortcuts: HashSet<KeyCode>,
 }
 
 impl Host {
@@ -154,12 +162,17 @@ impl Host {
         page.set_ime_allowed(true);
         let viewport = Self::layout(&parent, &toolbar, &page)?;
         page.set_visible(true);
+        let wake_pending = Arc::new(AtomicBool::new(false));
+        let pending = wake_pending.clone();
         let config = EngineConfig {
             experimental_multiprocess: std::env::var_os("URN_EXPERIMENTAL_MULTIPROCESS").is_some(),
             #[cfg(feature = "brave-content-blocking")]
             content_filter_list: read_content_filters()?,
             wake: Some(Arc::new(move || {
-                let _ = proxy.send_event(HostEvent::Wake);
+                if !pending.swap(true, Ordering::AcqRel)
+                    && proxy.send_event(HostEvent::Wake).is_err() {
+                    pending.store(false, Ordering::Release);
+                }
             })),
             ..Default::default()
         };
@@ -178,6 +191,8 @@ impl Host {
             minimized: false,
             occluded: false,
             composing: false,
+            wake_pending,
+            consumed_shortcuts: HashSet::new(),
         };
         let id = host.new_view()?;
         if let Some(url) = start {
@@ -445,7 +460,10 @@ impl Host {
             WindowEvent::RedrawRequested if !self.occluded && !self.minimized => {
                 return self.engine.present(id);
             }
-            WindowEvent::Focused(focused) => return self.engine.focus(id, focused),
+            WindowEvent::Focused(focused) => {
+                if !focused { self.consumed_shortcuts.clear(); }
+                return self.engine.focus(id, focused);
+            },
             WindowEvent::Occluded(occluded) => {
                 self.occluded = occluded;
                 if !occluded {
@@ -498,6 +516,14 @@ impl Host {
                 is_synthetic: false,
                 ..
             } => {
+                if let PhysicalKey::Code(code) = event.physical_key {
+                    if event.state == ElementState::Released && self.consumed_shortcuts.remove(&code) {
+                        return Ok(());
+                    }
+                    if event.state == ElementState::Pressed && self.consumed_shortcuts.contains(&code) {
+                        return Ok(());
+                    }
+                }
                 let key = match event.physical_key {
                     PhysicalKey::Code(KeyCode::KeyL) => "L",
                     PhysicalKey::Code(KeyCode::KeyD) => "D",
@@ -513,6 +539,9 @@ impl Host {
                 if !self.composing && let Some(action) = shortcut(
                     key, self.modifiers.control_key(), self.modifiers.shift_key(), self.modifiers.alt_key()) {
                     if event.state == ElementState::Pressed && !event.repeat {
+                        if let PhysicalKey::Code(code) = event.physical_key {
+                            self.consumed_shortcuts.insert(code);
+                        }
                         return self.command(action);
                     }
                     return Ok(());

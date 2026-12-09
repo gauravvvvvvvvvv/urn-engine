@@ -111,7 +111,13 @@ unsafe extern "system" fn on_message(
             if address && wparam == usize::from(VK_RETURN) && !ctrl && !alt {
                 Some(GO)
             } else {
-                crate::browser_model::shortcut(key, ctrl, shift, alt)
+                let action = crate::browser_model::shortcut(key, ctrl, shift, alt);
+                // Bit 30 is the previous key state; do not repeat destructive
+                // tab commands while the key is held.
+                if action.is_some() && (lparam & (1 << 30)) != 0 {
+                    return 0;
+                }
+                action
             }
         },
         WM_COMMAND if lparam != 0 => {
