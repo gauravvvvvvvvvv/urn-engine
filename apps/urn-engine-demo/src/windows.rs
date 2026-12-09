@@ -1,0 +1,512 @@
+// SPDX-License-Identifier: MPL-2.0
+
+use std::error::Error;
+use std::sync::Arc;
+
+use keyboard_types::{
+    Code, CompositionEvent, CompositionState, Key, KeyState, Location, Modifiers, NamedKey,
+};
+use raw_window_handle::HasWindowHandle;
+use urn_engine::{
+    EngineConfig, EngineError, Event, Input, KeyboardEvent, MouseButton, NavigationState, Point,
+    Session, Url, ViewEvent, ViewId, Viewport, start_windowed,
+};
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus;
+use winit::application::ApplicationHandler;
+use winit::dpi::LogicalSize;
+use winit::event::{
+    ElementState, Ime, KeyEvent, MouseButton as NativeButton, MouseScrollDelta, WindowEvent,
+};
+use winit::event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy};
+use winit::keyboard::{Key as NativeKey, KeyLocation, ModifiersState, PhysicalKey};
+use winit::window::{Window, WindowId};
+
+use crate::toolbar::{self, Toolbar};
+
+pub enum HostEvent {
+    Wake,
+    Command(u16),
+}
+
+pub fn run() -> Result<(), Box<dyn Error>> {
+    let event_loop = EventLoop::with_user_event().build()?;
+    let start = std::env::args()
+        .nth(1)
+        .map(|url| Url::parse(&url))
+        .transpose()?;
+    let mut app = App {
+        proxy: event_loop.create_proxy(),
+        host: None,
+        failure: None,
+        start,
+    };
+    event_loop.run_app(&mut app)?;
+    if let Some(error) = app.failure {
+        return Err(error);
+    }
+    Ok(())
+}
+
+struct App {
+    proxy: EventLoopProxy<HostEvent>,
+    host: Option<Host>,
+    failure: Option<Box<dyn Error>>,
+    start: Option<Url>,
+}
+
+impl ApplicationHandler<HostEvent> for App {
+    fn resumed(&mut self, event_loop: &ActiveEventLoop) {
+        if self.host.is_none() {
+            match Host::start(event_loop, self.proxy.clone(), self.start.take()) {
+                Ok(host) => self.host = Some(host),
+                Err(error) => {
+                    self.failure = Some(error);
+                    event_loop.exit();
+                }
+            }
+        }
+    }
+
+    fn user_event(&mut self, _: &ActiveEventLoop, event: HostEvent) {
+        let Some(host) = &mut self.host else { return };
+        match event {
+            HostEvent::Wake => host.poll(),
+            HostEvent::Command(command) => {
+                if let Err(error) = host.command(command) {
+                    host.toolbar.status(&error.to_string());
+                }
+            }
+        }
+    }
+
+    fn window_event(&mut self, event_loop: &ActiveEventLoop, id: WindowId, event: WindowEvent) {
+        let Some(host) = &mut self.host else { return };
+        if id == host.parent.id() {
+            match event {
+                WindowEvent::CloseRequested => {
+                    self.host = None;
+                    event_loop.exit();
+                }
+                WindowEvent::Resized(_) | WindowEvent::ScaleFactorChanged { .. } => host.resize(),
+                _ => {}
+            }
+        } else if id == host.page.id()
+            && let Err(error) = host.page_event(event)
+        {
+            host.toolbar.status(&error.to_string());
+        }
+    }
+}
+
+struct Tab {
+    id: ViewId,
+    url: Option<Url>,
+    title: Option<String>,
+}
+
+struct Host {
+    // Destroy the compositor and remove native subclasses before dropping the windows.
+    engine: Box<dyn Session>,
+    toolbar: Toolbar,
+    page: Arc<Window>,
+    parent: Window,
+    views: Vec<Tab>,
+    active: Option<usize>,
+    viewport: Viewport,
+    pointer: Point,
+    modifiers: ModifiersState,
+    occluded: bool,
+    minimized: bool,
+    composing: bool,
+}
+
+impl Host {
+    fn start(
+        event_loop: &ActiveEventLoop,
+        proxy: EventLoopProxy<HostEvent>,
+        start: Option<Url>,
+    ) -> Result<Self, Box<dyn Error>> {
+        let parent = event_loop.create_window(
+            Window::default_attributes()
+                .with_title("Urn Engine Demo")
+                .with_inner_size(LogicalSize::new(1150.0, 750.0))
+                .with_min_inner_size(LogicalSize::new(640.0, 360.0)),
+        )?;
+        let toolbar = Toolbar::new(toolbar::hwnd(&parent)?, proxy.clone())?;
+        let parent_handle = parent.window_handle()?.as_raw();
+        // SAFETY: The native parent lives through creation and is dropped after the child.
+        let attributes =
+            unsafe { Window::default_attributes().with_parent_window(Some(parent_handle)) };
+        let page = Arc::new(event_loop.create_window(attributes)?);
+        page.set_ime_allowed(true);
+        let viewport = Self::layout(&parent, &toolbar, &page)?;
+        let config = EngineConfig {
+            wake: Some(Arc::new(move || {
+                let _ = proxy.send_event(HostEvent::Wake);
+            })),
+            ..Default::default()
+        };
+        let engine = Box::new(start_windowed(config, page.clone(), viewport)?);
+        toolbar.enable_stop(engine.capabilities().stop);
+        let mut host = Self {
+            engine,
+            toolbar,
+            page,
+            parent,
+            viewport,
+            views: Vec::new(),
+            active: None,
+            pointer: Point { x: 0.0, y: 0.0 },
+            modifiers: ModifiersState::empty(),
+            minimized: false,
+            occluded: false,
+            composing: false,
+        };
+        let id = host.new_view()?;
+        if let Some(url) = start {
+            host.engine.navigate(id, &url)?;
+        }
+        Ok(host)
+    }
+
+    fn layout(
+        parent: &Window,
+        toolbar: &Toolbar,
+        page: &Window,
+    ) -> Result<Viewport, Box<dyn Error>> {
+        let size = parent.inner_size();
+        let scale = parent.scale_factor();
+        let toolbar_height = toolbar.layout(size.width as i32, scale);
+        let height = size.height.saturating_sub(toolbar_height as u32).max(1);
+        let width = size.width.max(1);
+        toolbar::move_window(
+            toolbar::hwnd(page)?,
+            0,
+            toolbar_height,
+            width as i32,
+            height as i32,
+        );
+        Ok(Viewport::new(width, height, scale as f32)?)
+    }
+
+    fn resize(&mut self) {
+        self.minimized = self.parent.is_minimized() == Some(true);
+        if self.minimized {
+            return;
+        }
+        let resized = Self::layout(&self.parent, &self.toolbar, &self.page).and_then(|viewport| {
+            self.viewport = viewport;
+            for tab in &self.views {
+                self.engine.resize(tab.id, viewport)?;
+            }
+            Ok(())
+        });
+        match resized {
+            Ok(()) => self.page.request_redraw(),
+            Err(error) => self.toolbar.status(&error.to_string()),
+        }
+    }
+
+    fn active_id(&self) -> Option<ViewId> {
+        self.active.map(|index| self.views[index].id)
+    }
+
+    fn new_view(&mut self) -> Result<ViewId, EngineError> {
+        let id = self.engine.create_view(self.viewport)?;
+        self.views.push(Tab {
+            id,
+            title: None,
+            url: None,
+        });
+        self.toolbar.add_view(id.get());
+        self.switch_to(self.views.len() - 1)?;
+        Ok(id)
+    }
+
+    fn close_active(&mut self) -> Result<(), EngineError> {
+        let Some(index) = self.active else {
+            return Ok(());
+        };
+        self.engine.destroy_view(self.views[index].id)?;
+        self.views.remove(index);
+        self.toolbar.remove_view(index);
+        self.active = None;
+        if self.views.is_empty() {
+            self.new_view()?;
+        } else {
+            self.switch_to(index.min(self.views.len() - 1))?;
+        }
+        Ok(())
+    }
+
+    fn switch_to(&mut self, index: usize) -> Result<(), EngineError> {
+        let tab = &self.views[index];
+        let id = tab.id;
+        self.engine.show(Some(id))?;
+        self.toolbar.select_view(index);
+        self.toolbar
+            .set_address(tab.url.as_ref().map_or("about:blank", Url::as_str));
+        self.toolbar.status("Ready");
+        self.active = Some(index);
+        self.update_title();
+        self.focus_page()?;
+        self.engine.focus(id, true)?;
+        self.page.request_redraw();
+        Ok(())
+    }
+
+    fn focus_page(&self) -> Result<(), EngineError> {
+        let page = toolbar::hwnd(&self.page)
+            .map_err(|_| EngineError::BackendFailed("setting native focus"))?;
+        // SAFETY: The live child window belongs to the current event-loop thread.
+        unsafe { SetFocus(page) };
+        Ok(())
+    }
+
+    fn update_title(&self) {
+        let title = self
+            .active
+            .and_then(|index| self.views[index].title.as_deref());
+        let title = title
+            .unwrap_or_default()
+            .chars()
+            .filter(|character| !character.is_control())
+            .take(100)
+            .collect::<String>();
+        self.parent.set_title(
+            if title.is_empty() {
+                "Urn Engine Demo".to_owned()
+            } else {
+                format!("{title} — Urn Engine Demo")
+            }
+            .as_str(),
+        );
+    }
+
+    fn command(&mut self, action: u16) -> Result<(), EngineError> {
+        let Some(id) = self.active_id() else {
+            return Ok(());
+        };
+        match action {
+            toolbar::BACK => self.engine.back(id)?,
+            toolbar::FORWARD => self.engine.forward(id)?,
+            toolbar::RELOAD => self.engine.reload(id)?,
+            toolbar::STOP => self.engine.stop(id)?,
+            toolbar::NEW_VIEW => {
+                self.new_view()?;
+            }
+            toolbar::CLOSE_VIEW => self.close_active()?,
+            toolbar::VIEWS => {
+                if let Some(index) = self
+                    .toolbar
+                    .selected_view()
+                    .filter(|index| *index < self.views.len())
+                {
+                    self.switch_to(index)?;
+                }
+            }
+            toolbar::GO => {
+                let typed = self.toolbar.address();
+                let url = Url::parse(typed.trim()).map_err(|_| EngineError::InvalidUrl)?;
+                self.engine.navigate(id, &url)?;
+                self.focus_page()?;
+            }
+            _ => {}
+        }
+        Ok(())
+    }
+
+    fn poll(&mut self) {
+        for event in self.engine.poll() {
+            match event {
+                Event::BackendError(error) => self.toolbar.status(&error.to_string()),
+                Event::View { id, event } => {
+                    let active = self.active_id() == Some(id);
+                    match event {
+                        ViewEvent::TitleChanged(title) => {
+                            if let Some(tab) = self.views.iter_mut().find(|tab| tab.id == id) {
+                                tab.title = title;
+                            }
+                            if active {
+                                self.update_title();
+                            }
+                        }
+                        ViewEvent::UrlChanged(url) => {
+                            if active {
+                                self.toolbar.set_address(url.as_str());
+                            }
+                            if let Some(tab) = self.views.iter_mut().find(|tab| tab.id == id) {
+                                tab.url = Some(url);
+                            }
+                        }
+                        ViewEvent::FrameReady if active && !self.occluded && !self.minimized => {
+                            self.page.request_redraw();
+                        }
+                        ViewEvent::LoadState(state) if active => self.toolbar.status(match state {
+                            NavigationState::Started => "Loading",
+                            NavigationState::HeadParsed => "Receiving page",
+                            NavigationState::Complete => "Loaded",
+                            NavigationState::Stopped => "Stopped",
+                        }),
+                        ViewEvent::NavigationBlocked if active => {
+                            self.toolbar.status("Navigation blocked")
+                        }
+                        ViewEvent::PermissionDenied(_) if active => {
+                            self.toolbar.status("Page permission denied")
+                        }
+                        ViewEvent::NewWindowDenied if active => {
+                            self.toolbar.status("Pop-up blocked")
+                        }
+                        ViewEvent::Crashed if active => self.toolbar.status("Page process failed"),
+                        ViewEvent::CloseRequested if active => {
+                            if let Err(error) = self.close_active() {
+                                self.toolbar.status(&error.to_string());
+                            }
+                        }
+                        _ => {}
+                    }
+                }
+            }
+        }
+    }
+
+    fn page_event(&mut self, event: WindowEvent) -> Result<(), EngineError> {
+        let Some(id) = self.active_id() else {
+            return Ok(());
+        };
+        let input = match event {
+            WindowEvent::RedrawRequested if !self.occluded && !self.minimized => {
+                return self.engine.present(id);
+            }
+            WindowEvent::Focused(focused) => return self.engine.focus(id, focused),
+            WindowEvent::Occluded(occluded) => {
+                self.occluded = occluded;
+                if !occluded {
+                    self.page.request_redraw();
+                }
+                return Ok(());
+            }
+            WindowEvent::ModifiersChanged(modifiers) => {
+                self.modifiers = modifiers.state();
+                return Ok(());
+            }
+            WindowEvent::CursorMoved { position, .. } => {
+                self.pointer = Point {
+                    x: position.x as f32,
+                    y: position.y as f32,
+                };
+                Input::PointerMoved(self.pointer)
+            }
+            WindowEvent::MouseInput { state, button, .. } => {
+                let button = match button {
+                    NativeButton::Left => MouseButton::Left,
+                    NativeButton::Middle => MouseButton::Middle,
+                    NativeButton::Right => MouseButton::Right,
+                    _ => return Ok(()),
+                };
+                let pressed = state == ElementState::Pressed;
+                if pressed {
+                    self.focus_page()?;
+                }
+                Input::PointerButton {
+                    point: self.pointer,
+                    button,
+                    pressed,
+                }
+            }
+            WindowEvent::MouseWheel { delta, .. } => {
+                let (dx, dy) = match delta {
+                    MouseScrollDelta::LineDelta(x, y) => (f64::from(x) * 38.0, f64::from(y) * 38.0),
+                    MouseScrollDelta::PixelDelta(delta) => (delta.x, delta.y),
+                };
+                Input::Wheel {
+                    point: self.pointer,
+                    dx,
+                    dy,
+                    lines: false,
+                }
+            }
+            WindowEvent::KeyboardInput {
+                event,
+                is_synthetic: false,
+                ..
+            } => Input::Keyboard(keyboard(event, self.modifiers, self.composing)),
+            WindowEvent::Ime(ime) => {
+                let (state, data) = match ime {
+                    Ime::Enabled => return Ok(()),
+                    Ime::Preedit(text, _) => {
+                        if !self.composing {
+                            self.composing = true;
+                            self.engine.input(
+                                id,
+                                Input::Composition(CompositionEvent {
+                                    state: CompositionState::Start,
+                                    data: String::new(),
+                                }),
+                            )?;
+                        }
+                        (CompositionState::Update, text)
+                    }
+                    Ime::Commit(text) => {
+                        self.composing = false;
+                        (CompositionState::End, text)
+                    }
+                    Ime::Disabled if self.composing => {
+                        self.composing = false;
+                        (CompositionState::End, String::new())
+                    }
+                    _ => return Ok(()),
+                };
+                Input::Composition(CompositionEvent { state, data })
+            }
+            _ => return Ok(()),
+        };
+        self.engine.input(id, input)
+    }
+}
+
+fn keyboard(
+    event: KeyEvent,
+    native_modifiers: ModifiersState,
+    is_composing: bool,
+) -> KeyboardEvent {
+    let state = if event.state == ElementState::Pressed {
+        KeyState::Down
+    } else {
+        KeyState::Up
+    };
+    let key = match event.logical_key {
+        NativeKey::Character(character) => Key::Character(character.to_string()),
+        NativeKey::Named(named) => Key::Named(
+            format!("{named:?}")
+                .parse()
+                .unwrap_or(NamedKey::Unidentified),
+        ),
+        NativeKey::Dead(_) => Key::Named(NamedKey::Dead),
+        _ => Key::Named(NamedKey::Unidentified),
+    };
+    let code = match event.physical_key {
+        PhysicalKey::Code(code) => format!("{code:?}").parse().unwrap_or(Code::Unidentified),
+        _ => Code::Unidentified,
+    };
+    let location = match event.location {
+        KeyLocation::Standard => Location::Standard,
+        KeyLocation::Left => Location::Left,
+        KeyLocation::Right => Location::Right,
+        KeyLocation::Numpad => Location::Numpad,
+    };
+    let mut modifiers = Modifiers::empty();
+    modifiers.set(Modifiers::SHIFT, native_modifiers.shift_key());
+    modifiers.set(Modifiers::ALT, native_modifiers.alt_key());
+    modifiers.set(Modifiers::CONTROL, native_modifiers.control_key());
+    modifiers.set(Modifiers::META, native_modifiers.super_key());
+    KeyboardEvent {
+        state,
+        key,
+        code,
+        location,
+        modifiers,
+        repeat: event.repeat,
+        is_composing,
+    }
+}

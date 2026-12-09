@@ -1,8 +1,9 @@
 [workspace]
-members = ["crates/urn-engine"]
-resolver = "2"
+members = ["crates/urn-engine", "crates/urn-engine-sandbox", "apps/urn-engine-demo", "xtask"]
+default-members = ["crates/urn-engine", "crates/urn-engine-sandbox", "xtask"]
+resolver = "3"
 
 [workspace.package]
-version = "0.1.0"
+version = "0.1.0-dev"
 edition = "2024"
 license = "MPL-2.0"

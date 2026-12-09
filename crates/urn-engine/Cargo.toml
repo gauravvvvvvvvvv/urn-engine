@@ -3,3 +3,16 @@ name = "urn-engine"
 version.workspace = true
 edition.workspace = true
 license.workspace = true
+
+[features]
+servo-backend = ["dep:dpi", "dep:euclid", "dep:raw-window-handle", "dep:servo"]
+
+[dependencies]
+keyboard-types = "0.8.3"
+url = "2.5"
+dpi = { version = "0.1.2", optional = true }
+euclid = { version = "0.22", optional = true }
+raw-window-handle = { version = "0.6", optional = true }
+
+[target.'cfg(windows)'.dependencies]
+servo = { version = "=0.8.0", optional = true, default-features = false, features = ["bundled", "clipboard", "js_jit", "no-wgl", "subtlecrypto"] }

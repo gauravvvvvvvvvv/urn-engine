@@ -1,0 +1,214 @@
+// SPDX-License-Identifier: MPL-2.0
+#![cfg(all(windows, feature = "servo-backend"))]
+
+use std::io::{BufRead, BufReader, Write};
+use std::net::TcpListener;
+use std::sync::Arc;
+use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
+use std::thread::{self, JoinHandle};
+use std::time::{Duration, Instant};
+
+use urn_engine::{
+    EngineConfig, EngineError, Event, RequestPolicy, Session, Url, ViewEvent, Viewport,
+    start_offscreen,
+};
+
+struct Fixture {
+    port: u16,
+    allowed: Arc<AtomicUsize>,
+    denied: Arc<AtomicUsize>,
+    stop: Arc<AtomicBool>,
+    worker: Option<JoinHandle<()>>,
+}
+
+impl Fixture {
+    fn start() -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let allowed = Arc::new(AtomicUsize::new(0));
+        let denied = Arc::new(AtomicUsize::new(0));
+        let stop = Arc::new(AtomicBool::new(false));
+        let (allowed_count, denied_count, shutdown) =
+            (allowed.clone(), denied.clone(), stop.clone());
+        let worker = thread::spawn(move || {
+            while !shutdown.load(Ordering::Relaxed) {
+                let (mut stream, _) = match listener.accept() {
+                    Ok(connection) => connection,
+                    Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
+                        thread::sleep(Duration::from_millis(5));
+                        continue;
+                    }
+                    Err(error) => panic!("fixture accept failed: {error}"),
+                };
+                stream
+                    .set_read_timeout(Some(Duration::from_secs(2)))
+                    .unwrap();
+                stream
+                    .set_write_timeout(Some(Duration::from_secs(2)))
+                    .unwrap();
+                let mut reader = BufReader::new(&stream);
+                let mut line = String::new();
+                if reader.read_line(&mut line).is_err() {
+                    continue;
+                }
+                let path = line.split_whitespace().nth(1).unwrap_or_default();
+                let mut status = "200 OK";
+                let mut headers = String::new();
+                let body = match path {
+                    "/blocked" => {
+                        denied_count.fetch_add(1, Ordering::Relaxed);
+                        String::from("This request should have been blocked")
+                    }
+                    "/redirect" => {
+                        status = "302 Found";
+                        headers = format!("Location: http://127.0.0.1:{port}/blocked\r\n");
+                        String::new()
+                    }
+                    "/second" => String::from("<!doctype html><title>second</title>"),
+                    "/fixture" => {
+                        allowed_count.fetch_add(1, Ordering::Relaxed);
+                        format!(
+                            r#"<!doctype html>
+                            <title>loading</title>
+                            <style>body {{ background: rgb(24, 130, 45); }}</style>
+                            <script>
+                            Promise.allSettled([
+                                fetch("http://localhost:{port}/blocked"),
+                                fetch("/redirect")
+                            ]).then(results => {{
+                                document.title = results.every(result => result.status === "rejected")
+                                    ? "fixture ready"
+                                    : "unexpected request";
+                            }});
+                            </script>"#
+                        )
+                    }
+                    _ => String::new(),
+                };
+                loop {
+                    line.clear();
+                    match reader.read_line(&mut line) {
+                        Ok(0) | Err(_) => break,
+                        Ok(_) if line == "\r\n" => break,
+                        Ok(_) => {}
+                    }
+                }
+                let _ = write!(
+                    stream,
+                    "HTTP/1.1 {status}\r\n{headers}Content-Type: text/html; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                    body.len()
+                );
+            }
+        });
+        Self {
+            port,
+            allowed,
+            denied,
+            stop,
+            worker: Some(worker),
+        }
+    }
+
+    fn url(&self, path: &str) -> Url {
+        Url::parse(&format!("http://127.0.0.1:{}{path}", self.port)).unwrap()
+    }
+}
+
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Relaxed);
+        if let Some(worker) = self.worker.take() {
+            let _ = worker.join();
+        }
+    }
+}
+
+fn wait_for(session: &mut impl Session, mut check: impl FnMut(Event) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(30);
+    while Instant::now() < deadline {
+        let mut matched = false;
+        for event in session.poll() {
+            if let Event::BackendError(error) = &event {
+                panic!("backend error while waiting: {error}");
+            }
+            matched |= check(event);
+        }
+        if matched {
+            return;
+        }
+        thread::sleep(Duration::from_millis(5));
+    }
+    panic!("timed out waiting for an engine event");
+}
+
+#[test]
+fn real_servo_loads_blocks_paints_and_manages_views() {
+    let fixture = Fixture::start();
+    let mut policy = RequestPolicy::default();
+    policy.deny_host("localhost").unwrap();
+    let viewport = Viewport::new(320, 240, 1.0).unwrap();
+    let started = Instant::now();
+    let mut session = start_offscreen(EngineConfig { policy, wake: None }, viewport).unwrap();
+    let initialization = started.elapsed();
+    let views = (0..10)
+        .map(|_| session.create_view(viewport).unwrap())
+        .collect::<Vec<_>>();
+    let first = views[0];
+    session.show(Some(first)).unwrap();
+    session.focus(first, true).unwrap();
+    let navigation_started = Instant::now();
+    session.navigate(first, &fixture.url("/fixture")).unwrap();
+    wait_for(&mut session, |event| {
+        matches!(event, Event::View { id, event: ViewEvent::TitleChanged(Some(title)) }
+            if id == first && title == "fixture ready")
+    });
+    let fixture_loaded = navigation_started.elapsed();
+    assert_eq!(fixture.allowed.load(Ordering::Relaxed), 1);
+    assert_eq!(fixture.denied.load(Ordering::Relaxed), 0);
+    session.present(first).unwrap();
+    session.request_screenshot(first).unwrap();
+    wait_for(&mut session, |event| {
+        let Event::View {
+            id,
+            event: ViewEvent::Screenshot(result),
+        } = event
+        else {
+            return false;
+        };
+        assert_eq!(id, first);
+        let image = result.unwrap();
+        assert_eq!((image.width, image.height), (320, 240));
+        let center = ((image.height / 2 * image.width + image.width / 2) * 4) as usize;
+        assert_eq!(&image.rgba[center..center + 4], &[24, 130, 45, 255]);
+        true
+    });
+    let navigation = session.navigate(first, &fixture.url("/second")).unwrap();
+    wait_for(&mut session, |event| {
+        matches!(event, Event::View { id, event: ViewEvent::TitleChanged(Some(title)) }
+            if id == first && title == "second")
+    });
+    session.back(first).unwrap();
+    wait_for(&mut session, |event| {
+        matches!(event, Event::View { id, event: ViewEvent::UrlChanged(url) }
+            if id == first && url.path() == "/fixture")
+    });
+    session.forward(first).unwrap();
+    session.show(Some(views[1])).unwrap();
+    assert_eq!(session.present(first), Err(EngineError::HiddenView));
+    session
+        .resize(views[1], Viewport::new(360, 260, 1.25).unwrap())
+        .unwrap();
+    let next = session.navigate(views[1], &fixture.url("/second")).unwrap();
+    assert_ne!(navigation, next);
+    for id in views {
+        session.destroy_view(id).unwrap();
+    }
+    assert_eq!(
+        session.destroy_view(first),
+        Err(EngineError::InvalidView(first))
+    );
+    assert_eq!(fixture.denied.load(Ordering::Relaxed), 0);
+    session.shutdown();
+    println!("Servo initialization {initialization:?}, fixture load and JS {fixture_loaded:?}");
+}

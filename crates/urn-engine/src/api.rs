@@ -1,0 +1,280 @@
+// SPDX-License-Identifier: MPL-2.0
+
+use std::sync::Arc;
+
+pub use keyboard_types::{CompositionEvent, KeyboardEvent};
+use url::Host;
+pub use url::Url;
+
+use crate::EngineError;
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct ViewId(pub(crate) u64);
+
+impl ViewId {
+    pub fn get(self) -> u64 {
+        self.0
+    }
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Hash)]
+pub struct NavigationId(pub(crate) u64);
+
+impl NavigationId {
+    pub fn get(self) -> u64 {
+        self.0
+    }
+}
+
+/// Physical surface dimensions and the device-pixel to CSS-pixel scale.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Viewport {
+    width: u32,
+    height: u32,
+    scale: f32,
+}
+
+impl Viewport {
+    pub fn new(width: u32, height: u32, scale: f32) -> Result<Self, EngineError> {
+        if !(1..=16_384).contains(&width)
+            || !(1..=16_384).contains(&height)
+            || !(0.1..=16.0).contains(&scale)
+        {
+            return Err(EngineError::InvalidViewport);
+        }
+        Ok(Self {
+            width,
+            height,
+            scale,
+        })
+    }
+
+    pub fn width(self) -> u32 {
+        self.width
+    }
+
+    pub fn height(self) -> u32 {
+        self.height
+    }
+
+    pub fn scale(self) -> f32 {
+        self.scale
+    }
+}
+
+/// A host allow/deny policy for navigation and HTTP requests observed by the
+/// backend. Host rules match canonical hostnames or IP literals exactly.
+#[derive(Debug, Clone, Default)]
+pub struct RequestPolicy {
+    denied_hosts: Vec<Host<String>>,
+}
+
+impl RequestPolicy {
+    pub fn deny_host(&mut self, host: &str) -> Result<(), EngineError> {
+        let host = Host::parse(host.trim_end_matches('.')).map_err(|_| EngineError::InvalidUrl)?;
+        self.denied_hosts.push(host);
+        Ok(())
+    }
+
+    pub fn allows_url(&self, url: &Url) -> bool {
+        match url.scheme() {
+            "https" | "http" => {
+                url.username().is_empty()
+                    && url.password().is_none()
+                    && url.host().is_some_and(|host| {
+                        !self
+                            .denied_hosts
+                            .iter()
+                            .any(|denied| match (denied, &host) {
+                                (Host::Domain(denied), Host::Domain(actual)) => {
+                                    denied == actual.trim_end_matches('.')
+                                }
+                                (Host::Ipv4(denied), Host::Ipv4(actual)) => denied == actual,
+                                (Host::Ipv6(denied), Host::Ipv6(actual)) => denied == actual,
+                                _ => false,
+                            })
+                    })
+            }
+            "about" => url.as_str() == "about:blank",
+            _ => false,
+        }
+    }
+
+    /// Servo v0.8.0 reports the original URL again for redirect hops. With
+    /// host rules configured, deny those hops because their target is unknown.
+    pub fn allows_fetch(&self, original_url: &Url, is_redirect: bool) -> bool {
+        (!is_redirect || self.denied_hosts.is_empty())
+            && (matches!(original_url.scheme(), "data" | "blob") || self.allows_url(original_url))
+    }
+}
+
+#[derive(Default)]
+pub struct EngineConfig {
+    pub policy: RequestPolicy,
+    /// May be called from any thread. It should post a host event and return.
+    pub wake: Option<Arc<dyn Fn() + Send + Sync>>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[non_exhaustive]
+pub struct Capabilities {
+    pub native_gpu: bool,
+    pub screenshots: bool,
+    pub stop: bool,
+    pub renderer_isolated: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NavigationState {
+    Started,
+    HeadParsed,
+    Complete,
+    Stopped,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum MouseButton {
+    Left,
+    Middle,
+    Right,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct Point {
+    pub x: f32,
+    pub y: f32,
+}
+
+/// Pointer coordinates are in physical pixels relative to the WebView.
+#[derive(Debug, Clone)]
+#[non_exhaustive]
+pub enum Input {
+    Keyboard(KeyboardEvent),
+    PointerMoved(Point),
+    PointerButton {
+        point: Point,
+        button: MouseButton,
+        pressed: bool,
+    },
+    Wheel {
+        point: Point,
+        dx: f64,
+        dy: f64,
+        lines: bool,
+    },
+    Composition(CompositionEvent),
+}
+
+#[derive(Debug)]
+pub struct Screenshot {
+    pub width: u32,
+    pub height: u32,
+    /// Top-down rows of RGBA8 pixels.
+    pub rgba: Vec<u8>,
+}
+
+#[derive(Debug)]
+pub enum ViewEvent {
+    NavigationRequested(NavigationId),
+    NavigationBlocked,
+    /// Observed view state. Upstream notifications can also refer to page-initiated
+    /// loads and do not carry a host navigation identifier.
+    LoadState(NavigationState),
+    UrlChanged(Url),
+    TitleChanged(Option<String>),
+    FaviconChanged,
+    HistoryChanged {
+        back: bool,
+        forward: bool,
+    },
+    Console(String),
+    PermissionDenied(String),
+    NewWindowDenied,
+    CloseRequested,
+    FrameReady,
+    Screenshot(Result<Screenshot, EngineError>),
+    Crashed,
+}
+
+#[derive(Debug)]
+pub enum Event {
+    View { id: ViewId, event: ViewEvent },
+    BackendError(EngineError),
+}
+
+/// A single host-thread session. Command results acknowledge submission.
+/// Load, frame and screenshot events arrive after the host calls [Session::poll].
+/// The host owns the native window and drives event processing and presentation.
+pub trait Session {
+    fn capabilities(&self) -> Capabilities;
+    fn create_view(&mut self, viewport: Viewport) -> Result<ViewId, EngineError>;
+    fn destroy_view(&mut self, id: ViewId) -> Result<(), EngineError>;
+    fn navigate(&mut self, id: ViewId, url: &Url) -> Result<NavigationId, EngineError>;
+    fn reload(&mut self, id: ViewId) -> Result<(), EngineError>;
+    fn stop(&mut self, id: ViewId) -> Result<(), EngineError>;
+    fn back(&mut self, id: ViewId) -> Result<(), EngineError>;
+    fn forward(&mut self, id: ViewId) -> Result<(), EngineError>;
+    fn show(&mut self, id: Option<ViewId>) -> Result<(), EngineError>;
+    fn focus(&mut self, id: ViewId, focused: bool) -> Result<(), EngineError>;
+    fn resize(&mut self, id: ViewId, viewport: Viewport) -> Result<(), EngineError>;
+    fn input(&mut self, id: ViewId, input: Input) -> Result<(), EngineError>;
+    fn request_screenshot(&mut self, id: ViewId) -> Result<(), EngineError>;
+    fn present(&mut self, id: ViewId) -> Result<(), EngineError>;
+    fn poll(&mut self) -> Vec<Event>;
+    fn shutdown(self)
+    where
+        Self: Sized,
+    {
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn validates_viewports() {
+        assert!(Viewport::new(900, 600, 1.5).is_ok());
+        assert_eq!(
+            Viewport::new(0, 600, 1.0),
+            Err(EngineError::InvalidViewport)
+        );
+        assert_eq!(
+            Viewport::new(900, 600, f32::NAN),
+            Err(EngineError::InvalidViewport)
+        );
+        assert_eq!(
+            Viewport::new(u32::MAX, 1, 1.0),
+            Err(EngineError::InvalidViewport)
+        );
+    }
+
+    #[test]
+    fn policy_uses_canonical_hosts_and_rejects_privileged_schemes() {
+        let mut policy = RequestPolicy::default();
+        policy.deny_host("BLOCKED.example.").unwrap();
+        policy.deny_host("[::1]").unwrap();
+        for (url, allowed) in [
+            ("https://blocked.example./tracker", false),
+            ("https://blocked.example.org/", true),
+            ("http://[0:0::1]/", false),
+            ("https://user:password@example.org/", false),
+            ("file:///C:/secret.txt", false),
+            ("javascript:alert(1)", false),
+            ("about:blank", true),
+        ] {
+            assert_eq!(
+                policy.allows_url(&Url::parse(url).unwrap()),
+                allowed,
+                "{url}"
+            );
+        }
+        let allowed_url = Url::parse("https://allowed.example/").unwrap();
+        assert!(policy.allows_fetch(&allowed_url, false));
+        assert!(!policy.allows_fetch(&allowed_url, true));
+        assert!(RequestPolicy::default().allows_fetch(&allowed_url, true));
+        let data = Url::parse("data:text/plain,fixture").unwrap();
+        assert!(policy.allows_fetch(&data, false));
+        assert!(!policy.allows_url(&data));
+    }
+}
