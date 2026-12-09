@@ -303,6 +303,16 @@ impl<T: raw_window_handle::HasWindowHandle + raw_window_handle::HasDisplayHandle
 /// A single host-thread session. Command results acknowledge submission.
 /// Load, frame and screenshot events arrive after the host calls [Session::poll].
 /// The host owns the native window and drives event processing and presentation.
+/// Process-wide fetch completion metadata. Not a per-tab network trace,
+/// not a download body and not a security authorization signal.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ResponseMetadata {
+    pub origin: String,
+    pub status: u16,
+    pub decoded_bytes: Option<u64>,
+    pub completed: bool,
+}
+
 pub trait Session {
     fn capabilities(&self) -> Capabilities;
     fn create_view(&mut self, viewport: Viewport) -> Result<ViewId, EngineError>;
@@ -337,6 +347,8 @@ pub trait Session {
     /// Opt-in diagnostics only. A backend may not expose request observations.
     /// Request bounded top-level DOM tag names only; no arbitrary script API.
     fn request_dom_outline(&mut self, _id: ViewId, _request: u64) -> Result<(), EngineError> { Err(EngineError::Unsupported) }
+    fn observe_responses(&mut self, _enabled: bool) -> Result<(), EngineError> { Err(EngineError::Unsupported) }
+    fn drain_response_metadata(&mut self) -> Result<(Vec<ResponseMetadata>, u64), EngineError> { Err(EngineError::Unsupported) }
     fn observe_requests(&mut self, _enabled: bool) -> Result<(), EngineError> { Err(EngineError::Unsupported) }
     /// Request an HTTP-cache clear. This does not clear all site data.
     fn clear_http_cache(&mut self) -> Result<(), EngineError> { Err(EngineError::Unsupported) }
