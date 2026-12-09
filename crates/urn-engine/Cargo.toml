@@ -8,6 +8,8 @@ license.workspace = true
 persistent-profile = ["servo-backend", "dep:servo_storage"]
 servo-multiprocess = ["servo-backend", "servo/multiprocess"]
 brave-content-blocking = ["servo-backend", "dep:servo_net"]
+# Requires the response-metadata patch on the existing servo-net override.
+response-metadata = ["brave-content-blocking"]
 servo-backend = ["dep:dpi", "dep:euclid", "dep:raw-window-handle", "dep:servo"]
 
 [dependencies]
