@@ -89,6 +89,9 @@ impl ServoSession {
         if config.experimental_multiprocess && !cfg!(feature = "servo-multiprocess") {
             return Err(EngineError::Unsupported);
         }
+        if config.persistent_profile.is_some() && !cfg!(feature = "persistent-profile") {
+            return Err(EngineError::Unsupported);
+        }
         let profile = config.persistent_profile.as_deref()
             .map(ProfileDirectory::open).transpose()
             .map_err(|_| EngineError::BackendFailed("opening dedicated profile directory"))?;
