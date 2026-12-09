@@ -213,3 +213,15 @@ Routed IPC authorization is not a Windows transport implementation. Remaining se
 Production installer/uninstaller UX, signed update chain, dependency/advisory remediation, complete license clearance, real endurance and resource-tree/battery measurements and release certification are all still open.
 
 **Release decision remains NO-GO.** The new code and tests are committed, but the integrated browser has not been compiled or verified on Windows in this session. No feature is marked release-ready merely because a source path or acceptance fixture exists.
+
+
+### WPT comparison tooling
+
+The web-compatibility branch also contains [compare-wpt.py](https://github.com/gauravvvvvvvvvv/urn-engine/blob/engineering/web-compatibility/scripts/compare-wpt.py), using the WPT runner's `--log-wptreport` result format ([upstream report source](https://github.com/web-platform-tests/wpt/blob/master/tools/runner/report.py), [WPT expectation documentation](https://web-platform-tests.org/tools/wptrunner/docs/expectation.html)). It compares actual per-test and per-subtest status, not expected-failure metadata, and rejects mismatched test revisions/OS and ambiguous duplicate results. Missing and skipped results are not counted as passes or improvements.
+
+```powershell
+python scripts/compare-wpt.py --self-test
+python scripts/compare-wpt.py --baseline "<baseline wptreport.json>" --candidate "<candidate wptreport.json>" --output "<new comparison.json>"
+```
+
+Two synthetic tests passed locally; Git blob 93b6c759b85f074bea98018ed8e852e735572266 matches the tested file. Total for this follow-up batch: nine Python tests passed and one Node JavaScript syntax check passed; no new Windows, URN or WPT browser run. Use a common pinned WPT revision, explicit selection and matched environment; the comparator does not launch WPT or measure flaky results, and unchanged failures are still failures for release acceptance.
