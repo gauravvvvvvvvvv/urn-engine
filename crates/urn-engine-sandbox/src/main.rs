@@ -1,5 +1,9 @@
 // SPDX-License-Identifier: MPL-2.0
 
+// Policy-only unit tests; actual Windows IPC broker integration remains open.
+#[cfg(test)]
+mod broker_policy;
+
 #[cfg(windows)]
 mod app_container;
 #[cfg(windows)]
