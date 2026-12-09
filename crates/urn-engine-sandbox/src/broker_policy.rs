@@ -189,6 +189,181 @@ impl BrokerPolicy {
     }
 }
 
+/// Directed endpoint identity assigned by the privileged host. The wire
+/// request cannot choose a peer, process ID, destination or endpoint.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
+pub struct RouteId(u64);
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum DispatchError {
+    Policy(Denial),
+    InvalidFrame,
+    UnknownRoute,
+    WrongEndpoint,
+    WrongRoute,
+}
+impl From<Denial> for DispatchError {
+    fn from(value: Denial) -> Self { Self::Policy(value) }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum BrokerCommand {
+    Issue { resource: ResourceId, rights: Rights },
+    Redeem { ticket: TicketId },
+}
+
+impl BrokerCommand {
+    /// Exactly sixteen bytes: magic, version, opcode, rights, reserved,
+    /// and one broker-assigned identifier. No attacker-controlled length,
+    /// raw handle, target PID, filesystem path or destination identity.
+    pub fn decode(frame: &[u8]) -> Result<Self, DispatchError> {
+        if frame.len() != 16 || &frame[..4] != b"URNB" || frame[4] != 1 || frame[7] != 0 {
+            return Err(DispatchError::InvalidFrame);
+        }
+        let id = u64::from_le_bytes(frame[8..].try_into().map_err(|_| DispatchError::InvalidFrame)?);
+        if id == 0 { return Err(DispatchError::InvalidFrame); }
+        match (frame[5], frame[6]) {
+            (1, rights) if rights != 0 && rights & !0x0f == 0 =>
+                Ok(Self::Issue { resource: ResourceId(id), rights: Rights(rights) }),
+            (2, 0) => Ok(Self::Redeem { ticket: TicketId(id) }),
+            _ => Err(DispatchError::InvalidFrame),
+        }
+    }
+}
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub enum Dispatch {
+    Ticket(TicketId),
+    /// Only for the privileged local broker, never serialize this as an
+    /// OS handle. The caller still needs actual object and process leases.
+    Transfer(Redeemed),
+}
+
+#[derive(Default)]
+pub struct RoutedBroker {
+    policy: BrokerPolicy,
+    routes: BTreeMap<RouteId, (PeerId, PeerId)>,
+    ticket_routes: BTreeMap<TicketId, RouteId>,
+}
+
+impl RoutedBroker {
+    pub fn register_peer(&mut self) -> Result<PeerId, Denial> { self.policy.register_peer() }
+    pub fn register_resource(&mut self, peer: PeerId, kind: ResourceKind, rights: Rights)
+        -> Result<ResourceId, Denial> { self.policy.register_resource(peer, kind, rights) }
+
+    /// Only the trusted host can create an endpoint route after authenticating
+    /// both peer lifetimes. A renderer cannot open arbitrary peer routes.
+    pub fn register_route(&mut self, sender: PeerId, receiver: PeerId) -> Result<RouteId, Denial> {
+        if !self.policy.peers.contains(&sender) || !self.policy.peers.contains(&receiver) {
+            return Err(Denial::UnknownPeer);
+        }
+        if self.routes.len() >= 512 || sender == receiver { return Err(Denial::Capacity); }
+        let id = RouteId(self.policy.allocate()?);
+        self.routes.insert(id, (sender, receiver));
+        Ok(id)
+    }
+
+    /// The authenticated peer and route are supplied by the broker's transport
+    /// object, NOT decoded from the frame. Decode and policy checks occur
+    /// before any operating-system handle operation.
+    pub fn dispatch(&mut self, peer: PeerId, route: RouteId, frame: &[u8], now: Instant)
+        -> Result<Dispatch, DispatchError>
+    {
+        self.policy.tickets.retain(|_, ticket| ticket.expires > now);
+        self.ticket_routes.retain(|ticket, _| self.policy.tickets.contains_key(ticket));
+        let (sender, receiver) = *self.routes.get(&route).ok_or(DispatchError::UnknownRoute)?;
+        match BrokerCommand::decode(frame)? {
+            BrokerCommand::Issue { resource, rights } => {
+                if peer != sender { return Err(DispatchError::WrongEndpoint); }
+                let ticket = self.policy.issue(sender, resource, receiver, rights, now, MAX_TTL)?;
+                self.ticket_routes.insert(ticket, route);
+                Ok(Dispatch::Ticket(ticket))
+            }
+            BrokerCommand::Redeem { ticket } => {
+                if peer != receiver { return Err(DispatchError::WrongEndpoint); }
+                if self.ticket_routes.get(&ticket) != Some(&route) { return Err(DispatchError::WrongRoute); }
+                self.ticket_routes.remove(&ticket);
+                Ok(Dispatch::Transfer(self.policy.redeem(receiver, ticket, now)?))
+            }
+        }
+    }
+
+    pub fn revoke_route(&mut self, route: RouteId) {
+        self.routes.remove(&route);
+        self.ticket_routes.retain(|ticket, owner| {
+            if *owner == route { self.policy.tickets.remove(ticket); false } else { true }
+        });
+    }
+
+    pub fn revoke_peer(&mut self, peer: PeerId) {
+        let routes: Vec<_> = self.routes.iter().filter(|(_, (a, b))| *a == peer || *b == peer)
+            .map(|(route, _)| *route).collect();
+        for route in routes { self.revoke_route(route); }
+        self.policy.revoke_peer(peer);
+        self.ticket_routes.retain(|ticket, _| self.policy.tickets.contains_key(ticket));
+    }
+
+    pub fn revoke_resource(&mut self, resource: ResourceId) {
+        self.policy.revoke_resource(resource);
+        self.ticket_routes.retain(|ticket, _| self.policy.tickets.contains_key(ticket));
+    }
+}
+
+#[cfg(test)]
+mod routed_tests {
+    use super::*;
+    fn frame(op: u8, rights: u8, id: u64) -> [u8; 16] {
+        let mut result = [0; 16];
+        result[..4].copy_from_slice(b"URNB");
+        result[4] = 1; result[5] = op; result[6] = rights;
+        result[8..].copy_from_slice(&id.to_le_bytes());
+        result
+    }
+
+    #[test]
+    fn rejects_malformed_frame_lengths_versions_and_rights() {
+        let valid = frame(1, 1, 5);
+        assert!(BrokerCommand::decode(&valid).is_ok());
+        for i in 0..16 { assert_eq!(BrokerCommand::decode(&valid[..i]), Err(DispatchError::InvalidFrame)); }
+        for invalid in [frame(0,0,1),frame(1,16,1),frame(2,1,1),frame(1,1,0)] {
+            assert_eq!(BrokerCommand::decode(&invalid),Err(DispatchError::InvalidFrame));
+        }
+        let mut reserved = valid; reserved[7]=1;
+        assert_eq!(BrokerCommand::decode(&reserved),Err(DispatchError::InvalidFrame));
+    }
+
+    #[test]
+    fn ticket_is_bound_to_authenticated_peer_and_exact_route() {
+        let mut broker = RoutedBroker::default();
+        let a=broker.register_peer().unwrap(); let b=broker.register_peer().unwrap();
+        let c=broker.register_peer().unwrap();
+        let route=broker.register_route(a,b).unwrap();
+        let other=broker.register_route(a,b).unwrap();
+        let resource=broker.register_resource(a,ResourceKind::ReadOnlyFile,Rights::READ).unwrap();
+        let now=Instant::now();
+        let issue=frame(1,1,resource.0);
+        assert_eq!(broker.dispatch(c,route,&issue,now),Err(DispatchError::WrongEndpoint));
+        let Dispatch::Ticket(ticket)=broker.dispatch(a,route,&issue,now).unwrap() else { panic!("expected ticket"); };
+        let redeem=frame(2,0,ticket.0);
+        assert_eq!(broker.dispatch(b,other,&redeem,now),Err(DispatchError::WrongRoute));
+        assert_eq!(broker.dispatch(a,route,&redeem,now),Err(DispatchError::WrongEndpoint));
+        assert!(matches!(broker.dispatch(b,route,&redeem,now),Ok(Dispatch::Transfer(_))));
+        assert_eq!(broker.dispatch(b,route,&redeem,now),Err(DispatchError::WrongRoute));
+    }
+
+    #[test]
+    fn disconnect_revokes_endpoint_authority() {
+        let mut broker=RoutedBroker::default();
+        let a=broker.register_peer().unwrap();let b=broker.register_peer().unwrap();
+        let route=broker.register_route(a,b).unwrap();
+        let resource=broker.register_resource(a,ResourceKind::ReadOnlyFile,Rights::READ).unwrap();
+        let now=Instant::now();
+        let Dispatch::Ticket(ticket)=broker.dispatch(a,route,&frame(1,1,resource.0),now).unwrap() else { panic!("expected ticket"); };
+        broker.revoke_peer(a);
+        assert_eq!(broker.dispatch(b,route,&frame(2,0,ticket.0),now),Err(DispatchError::UnknownRoute));
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
