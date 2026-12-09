@@ -14,9 +14,9 @@
 | Broker policy | engineering/renderer-broker-policy | Bounded authorization ledger and regression tests; not wired to OS handle duplication |
 | Native browser | urn: engineering/native-browser | Native host port, tabs, URL session, bookmarks/history, file-sink primitive, tests; no new Windows compile |
 | Profile browser | urn: engineering/profile-controls | Experimental site profile and page zoom wiring, requires profile engine ancestry/override |
-| Release audit | engineering/release-audit | 625-item tracker and inventory generator; two synthetic Python tests passed in Linux (blob f101ad9ebc476b21866c0f2c8a5dd2d8479910ea) |
+| Release audit | engineering/release-audit | 626-item tracker and inventory generator; two synthetic Python tests passed in Linux (blob f101ad9ebc476b21866c0f2c8a5dd2d8479910ea) |
 
-The [capability tracker](../architecture/capability-tracker.csv) preserves 167 historical entries and now adds 458 detailed targets. Component-level references are not assertions of implementation or complete file-level source review. The new acceptance status cells distinguish unassessed, implemented, test-written, previously verified and actually executed synthetic tests. No individual added target is credited as Windows-verified.
+The [capability tracker](../architecture/capability-tracker.csv) preserves 167 historical entries and now adds 459 detailed targets. Component-level references are not assertions of implementation or complete file-level source review. The new acceptance status cells distinguish unassessed, implemented, test-written, previously verified and actually executed synthetic tests. No individual added target is credited as Windows-verified.
 
 ## Required Muse / Windows execution sequence
 
