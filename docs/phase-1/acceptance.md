@@ -14,5 +14,7 @@ Use the [progress record](progress.md) for observed results. Close each gate wit
 | Windows prototype | Child access and process limits verified, IPC validation and termination exercised, actual renderer gaps recorded |
 | Compatibility | Pinned Servo and Urn results with pass, fail, timeout, crash, skip and unexpected outcomes |
 | Performance | Matched workloads and measurements for startup, first frame, navigation, idle resources, repeated lifecycle and endurance |
-| CI and artifacts | Clean Windows CI, standalone executable, native resources, inventory and checksums |
+| Local verification and artifacts | Clean local Windows build, recorded command results, standalone executable, native resources, inventory and checksums |
 | Security and licenses | Reviewed changes and upstream notices, reproducible security results and resolved critical regressions introduced by Urn |
+
+No hosted CI is required or permitted. A source commit, a skipped test or a successful lightweight check is not evidence of a successful native build. Record the remaining limitations, including unsupported stop and renderer isolation, rather than marking them as complete.
