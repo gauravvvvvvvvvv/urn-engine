@@ -2,7 +2,7 @@
 
 use std::any::Any;
 use std::cell::RefCell;
-use std::collections::BTreeMap;
+use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
 
@@ -13,7 +13,7 @@ use servo::{EventLoopWaker, RenderingContext, Servo, ServoBuilder, WebView, WebV
 
 use crate::{
     Capabilities, Cursor, EngineConfig, EngineError, Event, Input, MouseButton, NavigationId,
-    NavigationState, Point, RequestPolicy, Screenshot, Session, Url, ViewEvent, ViewId, Viewport,
+    NavigationState, NativeSurfaceOwner, Point, RequestPolicy, Screenshot, Session, Url, ViewEvent, ViewId, Viewport,
 };
 
 static STARTED: OnceLock<()> = OnceLock::new();
@@ -61,12 +61,20 @@ fn physical_size(viewport: Viewport) -> PhysicalSize<u32> {
 
 type Events = Rc<RefCell<Vec<Event>>>;
 
+struct AuxiliarySurface {
+    surface: Rc<dyn RenderingContext>,
+    // Context must drop before its owning window provider.
+    _window: Option<Box<dyn NativeSurfaceOwner>>,
+    visible: bool,
+}
+
 struct ServoSession {
     // Drop WebViews before Servo, and destroy the surface before its native window.
     views: BTreeMap<ViewId, (WebView, Viewport)>,
     servo: Servo,
     surface: Rc<dyn RenderingContext>,
     _window: Option<Box<dyn Any>>,
+    auxiliary: BTreeMap<ViewId, AuxiliarySurface>,
     active: Option<ViewId>,
     pending_navigation: BTreeMap<ViewId, Url>,
     next_view: u64,
@@ -123,6 +131,7 @@ impl ServoSession {
             servo,
             surface,
             _window: window,
+            auxiliary: BTreeMap::new(),
             active: None,
             pending_navigation: BTreeMap::new(),
             next_view: 1,
@@ -142,10 +151,36 @@ impl ServoSession {
 
     fn visible(&self, id: ViewId) -> Result<&WebView, EngineError> {
         let view = self.view(id)?;
-        if self.active != Some(id) {
+        if !self.is_visible(id) {
             return Err(EngineError::HiddenView);
         }
         Ok(view)
+    }
+
+    fn is_visible(&self, id: ViewId) -> bool {
+        self.active == Some(id) || self.auxiliary.get(&id).is_some_and(|a| a.visible)
+    }
+
+    fn create_on_surface(&mut self, viewport: Viewport, surface: Rc<dyn RenderingContext>) -> Result<ViewId, EngineError> {
+        surface.make_current().map_err(|_| EngineError::BackendFailed("selecting view surface"))?;
+        let id = ViewId(self.next_view);
+        self.next_view = self.next_view.checked_add(1)
+            .ok_or(EngineError::BackendFailed("allocating a view ID"))?;
+        let view = WebViewBuilder::new(&self.servo, surface)
+            .hidpi_scale_factor(Scale::new(viewport.scale()))
+            .delegate(Rc::new(ViewDelegate { id, events: self.events.clone(), policy: self.policy.clone() }))
+            .build();
+        view.hide();
+        self.views.insert(id, (view, viewport));
+        Ok(id)
+    }
+
+    fn check_auxiliary_capacity(&self) -> Result<(), EngineError> {
+        // At most one second pane for this first integration.
+        if !self.auxiliary.is_empty() {
+            return Err(EngineError::BackendFailed("auxiliary surface limit reached"));
+        }
+        Ok(())
     }
 
     fn emit(&self, id: ViewId, event: ViewEvent) {
@@ -165,22 +200,45 @@ impl Session for ServoSession {
     }
 
     fn create_view(&mut self, viewport: Viewport) -> Result<ViewId, EngineError> {
-        let id = ViewId(self.next_view);
-        self.next_view = self
-            .next_view
-            .checked_add(1)
-            .ok_or(EngineError::BackendFailed("allocating a view ID"))?;
-        let view = WebViewBuilder::new(&self.servo, self.surface.clone())
-            .hidpi_scale_factor(Scale::new(viewport.scale()))
-            .delegate(Rc::new(ViewDelegate {
-                id,
-                events: self.events.clone(),
-                policy: self.policy.clone(),
-            }))
-            .build();
-        view.hide();
-        self.views.insert(id, (view, viewport));
+        self.create_on_surface(viewport, self.surface.clone())
+    }
+
+    fn create_offscreen_auxiliary(&mut self, viewport: Viewport) -> Result<ViewId, EngineError> {
+        self.check_auxiliary_capacity()?;
+        let surface: Rc<dyn RenderingContext> = Rc::new(
+            servo::SoftwareRenderingContext::new(physical_size(viewport))
+                .map_err(|_| EngineError::BackendFailed("auxiliary software surface"))?);
+        let id = self.create_on_surface(viewport, surface.clone())?;
+        self.auxiliary.insert(id, AuxiliarySurface { surface, _window: None, visible: false });
         Ok(id)
+    }
+
+    fn create_native_auxiliary(&mut self, window: Box<dyn NativeSurfaceOwner>, viewport: Viewport) -> Result<ViewId, EngineError> {
+        self.check_auxiliary_capacity()?;
+        let surface: Rc<dyn RenderingContext> = Rc::new(servo::WindowRenderingContext::new(
+            window.display_handle().map_err(|_| EngineError::BackendFailed("auxiliary display handle"))?,
+            window.window_handle().map_err(|_| EngineError::BackendFailed("auxiliary window handle"))?,
+            physical_size(viewport),
+        ).map_err(|_| EngineError::BackendFailed("auxiliary GPU surface"))?);
+        let id = self.create_on_surface(viewport, surface.clone())?;
+        self.auxiliary.insert(id, AuxiliarySurface { surface, _window: Some(window), visible: false });
+        Ok(id)
+    }
+
+    fn show_auxiliary(&mut self, id: ViewId, visible: bool) -> Result<(), EngineError> {
+        let auxiliary = self.auxiliary.get(&id).ok_or(EngineError::InvalidView(id))?;
+        if auxiliary.visible == visible { return Ok(()); }
+        let (view, viewport) = self.views.get(&id).ok_or(EngineError::InvalidView(id))?;
+        if visible {
+            auxiliary.surface.make_current().map_err(|_| EngineError::BackendFailed("selecting auxiliary surface"))?;
+            view.resize(physical_size(*viewport));
+            view.show();
+        } else {
+            view.set_focused(false);
+            view.hide();
+        }
+        self.auxiliary.get_mut(&id).expect("validated auxiliary").visible = visible;
+        Ok(())
     }
 
     fn destroy_view(&mut self, id: ViewId) -> Result<(), EngineError> {
@@ -188,8 +246,10 @@ impl Session for ServoSession {
         if self.active == Some(id) {
             self.show(None)?;
         }
+        if self.auxiliary.contains_key(&id) { self.show_auxiliary(id, false)?; }
         self.pending_navigation.remove(&id);
         self.views.remove(&id);
+        self.auxiliary.remove(&id);
         self.events
             .borrow_mut()
             .retain(|event| !matches!(event, Event::View { id: owner, .. } if *owner == id));
@@ -247,6 +307,7 @@ impl Session for ServoSession {
     fn show(&mut self, id: Option<ViewId>) -> Result<(), EngineError> {
         if let Some(id) = id {
             self.view(id)?;
+            if self.auxiliary.contains_key(&id) { return Err(EngineError::InvalidView(id)); }
         }
         if id == self.active {
             return Ok(());
@@ -257,6 +318,7 @@ impl Session for ServoSession {
             view.hide();
         }
         if let Some(id) = id {
+            self.surface.make_current().map_err(|_| EngineError::BackendFailed("selecting primary surface"))?;
             let (view, viewport) = &self.views[&id];
             view.resize(physical_size(*viewport));
             view.show();
@@ -266,18 +328,27 @@ impl Session for ServoSession {
     }
 
     fn focus(&mut self, id: ViewId, focused: bool) -> Result<(), EngineError> {
+        self.visible(id)?;
+        if focused {
+            for (other, (view, _)) in &self.views {
+                if *other != id && self.is_visible(*other) { view.set_focused(false); }
+            }
+        }
         self.visible(id)?.set_focused(focused);
         Ok(())
     }
 
     fn resize(&mut self, id: ViewId, viewport: Viewport) -> Result<(), EngineError> {
+        let visible = self.is_visible(id);
+        let surface = self.auxiliary.get(&id).map_or(&self.surface, |a| &a.surface);
+        if visible { surface.make_current().map_err(|_| EngineError::BackendFailed("selecting resize surface"))?; }
         let (view, saved) = self
             .views
             .get_mut(&id)
             .ok_or(EngineError::InvalidView(id))?;
         *saved = viewport;
         view.set_hidpi_scale_factor(Scale::new(viewport.scale()));
-        if self.active == Some(id) {
+        if visible {
             view.resize(physical_size(viewport));
         }
         Ok(())
@@ -310,11 +381,10 @@ impl Session for ServoSession {
 
     fn present(&mut self, id: ViewId) -> Result<(), EngineError> {
         let view = self.visible(id)?;
-        self.surface
-            .make_current()
-            .map_err(|_| EngineError::BackendFailed("frame presentation"))?;
+        let surface = self.auxiliary.get(&id).map_or(&self.surface, |a| &a.surface);
+        surface.make_current().map_err(|_| EngineError::BackendFailed("frame presentation"))?;
         view.paint();
-        self.surface.present();
+        surface.present();
         Ok(())
     }
 
@@ -347,14 +417,13 @@ impl Session for ServoSession {
         // A software session has no host redraw callback. Servo's screenshot
         // pipeline reads pixels after the frame requested by its readiness
         // reply is painted. Drive that frame here, as in Servo's own tests.
-        if self._window.is_none()
-            && let Some(active) = self.active
-            && events.iter().any(|event| {
-                matches!(event, Event::View { id, event: ViewEvent::FrameReady } if *id == active)
-            })
-            && let Err(error) = self.present(active)
-        {
-            events.push(Event::BackendError(error));
+        let software_ready: BTreeSet<ViewId> = events.iter().filter_map(|event| {
+            let Event::View { id, event: ViewEvent::FrameReady } = event else { return None };
+            let software = self.auxiliary.get(id).map_or(self._window.is_none(), |a| a._window.is_none());
+            (software && self.is_visible(*id)).then_some(*id)
+        }).collect();
+        for id in software_ready {
+            if let Err(error) = self.present(id) { events.push(Event::BackendError(error)); }
         }
         events
     }
