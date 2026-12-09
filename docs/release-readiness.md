@@ -1,4 +1,4 @@
-# URN release readiness — engineering audit, 2026-12-09
+# URN release readiness — engineering audit, 2026-12-10
 
 **Decision: NO-GO for untrusted browsing, production publication, or a daily-driver claim.** This is a source-level development batch on independent engineering branches, not a combined Windows build. Historical Windows evidence applies only to the previously tested revisions and installed local patches.
 
@@ -14,9 +14,9 @@
 | Broker policy | engineering/renderer-broker-policy | Bounded authorization ledger and regression tests; not wired to OS handle duplication |
 | Native browser | urn: engineering/native-browser | Native host port, tabs, URL session, bookmarks/history, file-sink primitive, tests; no new Windows compile |
 | Profile browser | urn: engineering/profile-controls | Experimental site profile and page zoom wiring, requires profile engine ancestry/override |
-| Release audit | engineering/release-audit | 616-item tracker and inventory generator; two synthetic Python tests passed in Linux (blob f101ad9ebc476b21866c0f2c8a5dd2d8479910ea) |
+| Release audit | engineering/release-audit | 625-item tracker and inventory generator; two synthetic Python tests passed in Linux (blob f101ad9ebc476b21866c0f2c8a5dd2d8479910ea) |
 
-The [capability tracker](../architecture/capability-tracker.csv) preserves 167 historical entries and adds 449 detailed targets. Component-level references are not assertions of implementation or complete file-level source review. The new acceptance status cells distinguish unassessed, implemented, test-written, previously verified and actually executed synthetic tests. No individual added target is credited as Windows-verified.
+The [capability tracker](../architecture/capability-tracker.csv) preserves 167 historical entries and now adds 458 detailed targets. Component-level references are not assertions of implementation or complete file-level source review. The new acceptance status cells distinguish unassessed, implemented, test-written, previously verified and actually executed synthetic tests. No individual added target is credited as Windows-verified.
 
 ## Required Muse / Windows execution sequence
 
@@ -126,3 +126,90 @@ Capture at least 10 runs per condition, full JSON including executable SHA-256, 
 - Phase 5: matched cold/warm startup, paint/input/scroll/JS/network/CPU/GPU/memory/battery and background-tab performance; endurance, crash and recovery, sleep/resume, network changes, offline, disk/memory pressure, cross-monitor; full licensed runtime inventory, standalone/installer and portable packaging, signed update and executable provenance, reproducible builds and final release review.
 
 No claim of source-level review of all Brave, Vivaldi, Chromium, Gecko, WebKit or proprietary code. Reuse only audited compatible components under their licenses. The tracker is not a completed compatibility audit. The actual renderer and security gates take priority over enabling untrusted websites.
+
+
+## Follow-up engineering batch — December 10, 2026
+
+No new Windows acceptance results were received in this session. The existing Muse commands remain valid for their original branch heads. Do not interrupt or reset Muse's existing build. The new workstreams are separate except for additive changes on release-audit and renderer-broker-policy.
+
+| Workstream | Source status | Verification status |
+|---|---|---|
+| [Workspace tabs](https://github.com/gauravvvvvvvvvv/urn/tree/engineering/workspace-tabs) | Native strip with stable IDs, fixed workspaces, move/pin/duplicate, session format v2, history toggle, opt-in native console | Rust and Win32 tests written, not compiled/run here |
+| [Credential vault](https://github.com/gauravvvvvvvvvv/urn/tree/engineering/credential-vault) | Windows Credential Manager adapter, exact HTTPS origin and one-use document-bound fill grant; test-only | Synthetic Windows roundtrip and grant tests written; not executed; no production password UI/renderer bridge |
+| [Profile IndexedDB](https://github.com/gauravvvvvvvvvv/urn-engine/tree/engineering/profile-indexeddb) | Further pinned source audit shows SQLite path provided through client-storage profile directory; extend actual restart test | Test written, not run; inherited implementation does not prove persistence |
+| [Routed broker policy](https://github.com/gauravvvvvvvvvv/urn-engine/tree/engineering/renderer-broker-policy) | Fixed-size request decoder, host-registered directed endpoints, route-bound one-use tickets, revocation | Rust tests written, not run; not an OS broker or a renderer sandbox |
+| [Compatibility probe](https://github.com/gauravvvvvvvvvv/urn-engine/tree/engineering/web-compatibility) | Two-origin synthetic CORS, storage, IndexedDB, Wasm, WebGL and WebRTC data-channel fixture | Python HTTP server self-test and JavaScript syntax check passed; browser execution not established |
+| [Performance analysis](scripts/compare-performance.py) | Alternating warm-run PowerShell collector, paired comparison and cohort/hash validation | Two synthetic Python tests passed; no Windows timings collected |
+| [Preview packaging/installation](https://github.com/gauravvvvvvvvvv/urn/blob/engineering/workspace-tabs/docs/workspace-preview.md) | Deterministic checked ZIP, side-by-side no-overwrite installer, Authenticode verifier | Four synthetic Python tests passed; Windows installer and signature check pending; no certificate or signed artifact |
+
+The four Python source blobs below were checked against the files actually tested in the Linux environment:
+
+- compare-performance.py: 8ac6aaeb0a5654ca880991b810930a2a1f35e431 — 2 tests passed.
+- pack-preview.py: dee7c34e7e278eefdc0608107efca5f0ed2da202 — 2 tests passed.
+- install-preview.py: f6a8b06c9f00581a2c3474f00e41fc4c4f08634d — 2 tests passed.
+- compatibility-probe.py: 278d1a89f66f5d5bee547d9196d7d5b721ff6ab5 — 1 server test passed; Node syntax check passed.
+
+The attempt to load the compatibility fixture in the available Linux Chromium 144 reference browser returned ERR_BLOCKED_BY_ADMINISTRATOR. No browser results were obtained; do not infer compatibility from the server test or change the environment's administrator policy. Rust compiler and Windows runtime are unavailable here. The new source-level Rust tests remain unexecuted. The browser's new duplicate-history and bookmark-state update guards avoid unnecessary native control changes by construction; any CPU, memory or battery benefit is unmeasured.
+
+### Additional local execution after the ongoing baseline run
+
+Use a separate reviewed integration branch or worktree. Retain all original local IPC patches. Do not automatically merge the profile-controls and workspace-tabs branches: each contains edits to the native shell and session model, and conflicts must be reviewed and tested.
+
+Browser workspace and native console:
+
+```powershell
+# urn, engineering/workspace-tabs with compatible sibling engine
+. ../urn-engine/scripts/enter-windows-dev.ps1
+$env:CARGO_BUILD_JOBS = "1"
+python scripts/build-preview.py --test
+python scripts/verify-native-browser.py --exe "<exact staged exe>"
+python scripts/pack-preview.py --self-test
+python scripts/install-preview.py --self-test
+```
+
+Expected new native results: native_workspace_strip_pin_duplicate_and_history_setting, native_workspace_session_snapshot, native_console_capture_isolation_and_clear. Confirm restart restoration using the dedicated v2 synthetic session and manual interaction. The workspace settings are not private browsing.
+
+Credential vault: use the [isolated test instructions](https://github.com/gauravvvvvvvvvv/urn/blob/engineering/credential-vault/docs/credential-vault.md). Run only synthetic credentials; no browser capture or actual autofill.
+
+Profile IndexedDB: merge the follow-up branch into an isolated profile experiment and use the existing guarded storage patch installer only if it is not already applied. Run:
+
+```powershell
+cargo xtask test --features "persistent-profile,servo-multiprocess,brave-content-blocking" --test profile_persistence -- --nocapture
+```
+
+Expected: PASS: cookie, localStorage and IndexedDB persistence across host restarts, distinct profile isolation, and temporary-storage reset. A same-process database reopen does not establish cross-process durability.
+
+Compatibility (engine web-compatibility branch, with the correct optional-feature build):
+
+```powershell
+python scripts/compatibility-probe.py --self-test
+python scripts/compatibility-probe.py --exe "<exact staged exe>" --output "<new compatibility.json>"
+```
+
+The JSON must report each of seven results individually as PASS, FAIL, or UNSUPPORTED and include the executable SHA-256 and fixture request counts. Any unsupported/failed test is a nonzero exit. This fixture intentionally terminates only the process it launched and is not a graceful shutdown/endurance test. It uses two loopback origins, no external ICE servers, no personal profile, and no real credentials.
+
+Performance (release-audit branch, PowerShell 7):
+
+```powershell
+python scripts/compare-performance.py --self-test
+./scripts/run-matched-performance.ps1 -Baseline "<baseline exe>" -Candidate "<candidate exe>" -Output "<new samples.json>" -Pairs 10 -Machine "<machine label>" -Viewport "<matched viewport>" -ProcessMode multi
+python scripts/compare-performance.py --input "<samples.json>" --output "<new summary.json>"
+```
+
+Start the existing loopback performance fixture server first. The runner clears session/library/site-profile/filter environment variables for the duration and restores them afterwards. It alternates order, records hashes and rejects mixed cohorts. Machine, viewport and actual selected process mode require operator verification; this does not measure total renderer-tree resources. Cold-start runs need independently controlled OS caches. The tool preserves null metrics and does not establish a performance win without real data.
+
+Package/installation/signature commands are in the [workspace preview notes](https://github.com/gauravvvvvvvvvv/urn/blob/engineering/workspace-tabs/docs/workspace-preview.md). Use a trusted expected ZIP hash and a fresh installation root. No automatic executable launch, default browser change or signing key provisioning. The native signature verifier is source only; the publisher identity and certificate must be independently authorized.
+
+### Outstanding gates after this batch
+
+The workspace implementation does not provide split view, multiwindow transfer, drag reorder, custom workspace names or the final custom tab chrome. The engine's Session currently uses one active view and one rendering surface; split view requires multiple view/surface ownership, hit testing, coordinate transforms and presentation correctness. A static screenshot of another view is not split rendering. The native console is not a DOM inspector, debugger, network inspector or JavaScript evaluator.
+
+The credential vault remains disabled in the browser because renderer confinement and trusted document identity are prerequisites. Storage work does not establish a complete private browser profile, encrypted site data, cross-site process isolation, migration, crash durability or secure deletion.
+
+The exact Servo layout source still marks mask-image and mask-border-source integration as TODO, and current display-list clip creation only handles rectangles and rounded rectangles. A real mask implementation must integrate resource-backed alpha/luminance masks with stacking-context isolation, coordinate spaces, resource lifetime, compositing and the existing pixel gate. Do not special-case the fixture or replace a mask with clip-path. CSS masking, broader WPT execution, media codecs, hardware GPU/WebRTC verification, real-site compatibility and full conformance remain unresolved.
+
+Routed IPC authorization is not a Windows transport implementation. Remaining security work includes authenticated per-endpoint peer lifetimes, OS handle ownership and least rights, broker-owned resource leases, token/ACL launch, cleanup on crash, and actual renderer tests. No unrestricted PROCESS_DUP_HANDLE grant is acceptable as a workaround.
+
+Production installer/uninstaller UX, signed update chain, dependency/advisory remediation, complete license clearance, real endurance and resource-tree/battery measurements and release certification are all still open.
+
+**Release decision remains NO-GO.** The new code and tests are committed, but the integrated browser has not been compiled or verified on Windows in this session. No feature is marked release-ready merely because a source path or acceptance fixture exists.
