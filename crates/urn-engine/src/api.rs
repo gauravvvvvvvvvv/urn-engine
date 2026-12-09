@@ -235,6 +235,29 @@ pub struct Screenshot {
     pub rgba: Vec<u8>,
 }
 
+/// Request observation at the host interception boundary. No response
+/// status, timing, request body, cookies, path, query or fragment.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RequestObservation {
+    pub origin: String,
+    pub method: String,
+    pub redirect: bool,
+    pub main_frame: bool,
+    pub host_policy_allowed: bool,
+}
+
+impl RequestObservation {
+    pub fn new(url: &Url, method: &str, redirect: bool, main_frame: bool, host_policy_allowed: bool) -> Option<Self> {
+        if !matches!(url.scheme(), "http" | "https") || url.host().is_none() { return None; }
+        let origin = url.origin().ascii_serialization();
+        if origin.len() > 512 { return None; }
+        let method = if method.len() <= 24 && method.bytes().all(|b| b.is_ascii_uppercase() || b == b'-') {
+            method.to_owned()
+        } else { "OTHER".to_owned() };
+        Some(Self { origin, method, redirect, main_frame, host_policy_allowed })
+    }
+}
+
 #[derive(Debug)]
 pub enum ViewEvent {
     NavigationRequested(NavigationId),
@@ -251,6 +274,7 @@ pub enum ViewEvent {
         forward: bool,
     },
     Console(String),
+    ResourceRequested(RequestObservation),
     PermissionDenied(String),
     NewWindowDenied,
     CloseRequested,
@@ -305,6 +329,13 @@ pub trait Session {
     fn request_screenshot(&mut self, id: ViewId) -> Result<(), EngineError>;
     fn present(&mut self, id: ViewId) -> Result<(), EngineError>;
     fn poll(&mut self) -> Vec<Event>;
+    /// Opt-in diagnostics only. A backend may not expose request observations.
+    fn observe_requests(&mut self, _enabled: bool) -> Result<(), EngineError> { Err(EngineError::Unsupported) }
+    /// Request an HTTP-cache clear. This does not clear all site data.
+    fn clear_http_cache(&mut self) -> Result<(), EngineError> { Err(EngineError::Unsupported) }
+    /// Request clearing cookies and Web Storage (local/session) across known sites.
+    /// Does not cover IndexedDB, Cache API, HSTS, history or secure erasure.
+    fn clear_cookies_and_web_storage(&mut self) -> Result<(), EngineError> { Err(EngineError::Unsupported) }
     fn shutdown(self)
     where
         Self: Sized,
@@ -315,6 +346,18 @@ pub trait Session {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn observation_never_exposes_path_query_fragment_or_credentials() {
+        let url = Url::parse("https://user:password@example.com:8443/private?token=secret#fragment").unwrap();
+        let observation = RequestObservation::new(&url, "GET", true, false, false).unwrap();
+        assert_eq!(observation.origin, "https://example.com:8443");
+        assert_eq!(observation.method, "GET");
+        assert!(observation.redirect);
+        assert!(!observation.host_policy_allowed);
+        assert_eq!(RequestObservation::new(&url, "secret\nvalue", false, false, true).unwrap().method, "OTHER");
+        assert!(RequestObservation::new(&Url::parse("data:text/plain,secret").unwrap(), "GET", false, false, true).is_none());
+    }
 
     #[test]
     fn validates_viewports() {
