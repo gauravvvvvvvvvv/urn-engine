@@ -7,6 +7,8 @@ use std::fmt;
 
 mod api;
 pub use api::*;
+#[cfg(any(test, all(windows, feature = "servo-backend")))]
+mod dom_outline;
 
 #[cfg(all(feature = "servo-backend", windows))]
 mod servo_backend;
