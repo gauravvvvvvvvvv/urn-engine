@@ -47,7 +47,7 @@ def build(log, profile):
     require(code == 0 and exe is not None and exe.is_file(), "Native build failed")
     return exe
 
-def stage(exe, destination, profile):
+def stage(exe, destination, profile, built_in_session=True):
     destination.mkdir()
     files = [exe, exe.parent/"libEGL.dll", exe.parent/"libGLESv2.dll",
         ROOT/"LICENSE", ROOT/"SECURITY.md", ROOT/"THIRD_PARTY_NOTICES.md",
@@ -71,8 +71,11 @@ def stage(exe, destination, profile):
         encoding="utf-8")
     manifest = {
         "scope":"local development preview; not a release distribution",
-        "profile":profile,"features":FEATURES.split(","),
-        "revision":subprocess.check_output(["git","rev-parse","HEAD"],cwd=ROOT,text=True).strip(),
+        "profile":profile,"features":FEATURES.split(",") if built_in_session else None,
+        "revision":subprocess.check_output(["git","--no-pager","rev-parse","HEAD"],cwd=ROOT,text=True).strip() if built_in_session else None,
+        "checkout_revision":subprocess.check_output(["git","--no-pager","rev-parse","HEAD"],cwd=ROOT,text=True).strip(),
+        "binary_built_in_session":built_in_session,
+        "source_binary_sha256":sha(exe),
         "dirty_checkout":bool(subprocess.check_output(["git","status","--porcelain"],cwd=ROOT).strip()),
         "files":{p.name:sha(p) for p in sorted(destination.iterdir()) if p.is_file()},
     }
@@ -258,6 +261,7 @@ def native_smoke(exe, evidence):
 def main():
     ap=argparse.ArgumentParser(description=__doc__)
     ap.add_argument("--profile",choices=["dev","dev-optimized"],default="dev")
+    ap.add_argument("--existing-exe", type=Path, help="Explicitly reuse a previously built native demo and its adjacent DLLs; do not assert source provenance")
     args=ap.parse_args()
     require(os.name=="nt" and ctypes.sizeof(ctypes.c_void_p)==8,"Windows x64 Python required")
     stamp=datetime.now(timezone.utc).strftime("%Y%m%d-%H%M%S-%f")
@@ -266,8 +270,16 @@ def main():
     preview=ROOT/"target/preview"/("urn-development-"+stamp)
     preview.parent.mkdir(parents=True,exist_ok=True)
     try:
-        exe=build(evidence/"build.log",args.profile)
-        staged=stage(exe,preview,args.profile)
+        if args.existing_exe is None:
+            exe=build(evidence/"build.log",args.profile)
+            profile=args.profile
+        else:
+            exe=args.existing_exe.resolve()
+            require(exe.is_file() and exe.name.lower()=="urn-engine-demo.exe",
+                    "Select an existing urn-engine-demo.exe")
+            profile="unknown-existing-binary"
+            print("Reusing existing executable; its source revision and build flags are not established.")
+        staged=stage(exe,preview,profile,built_in_session=args.existing_exe is None)
         native_smoke(staged,evidence)
         print("Native development preview:",preview)
         print("Verification evidence:",evidence)
