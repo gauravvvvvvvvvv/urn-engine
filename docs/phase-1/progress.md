@@ -41,6 +41,7 @@ The target is `0.1.0-dev` for controlled development with trusted test content.
 ## Local-only continuation (2026-12-09)
 
 - Removed the hosted workflow; GitHub is source control only.
-- Strengthened the offscreen suite with an independently reachable denied endpoint, successful Fetch control, navigation rejection, reload, forward completion, second-view readiness, hidden input and malformed input checks. Added opt-in navigation, lifecycle and resize stress workloads.
+- Strengthened the offscreen suite with an independently reachable denied endpoint, successful Fetch control, navigation rejection, reload, forward completion, second-view readiness, hidden input and malformed input checks. Added a real cross-origin iframe/storage fixture with separate loopback servers, plus opt-in navigation, lifecycle and resize stress workloads.
 - Added local verification logs, JSON evidence, a manual HTML/CSS/JavaScript smoke fixture and clean timestamped preview staging. Native tests explicitly load the staged ANGLE DLL directory.
+- Added the backend-independent cursor event, native cursor mapping and IME commit handling based on the pinned upstream reference host.
 - These continuation changes are source-reviewed but not compiled or executed on Windows yet. Run the [local verification procedure](../development/local-verification.md). Earlier Windows test results apply to the earlier revision only.
