@@ -886,3 +886,26 @@ cargo test -p servo-script --lib urn_fill_policy_tests -- --nocapture
 cargo check -p servo-script
 ```
 No observed Rust or Windows pass. **Release decision: NO-GO.** 668 tracked acceptance targets, not completed capabilities. Both main branches unchanged.
+
+
+## Native WebRender PNG alpha-mask experiment — December 10, 2026
+
+Branch [engineering/webrender-alpha-mask](https://github.com/gauravvvvvvvvvv/urn-engine/tree/engineering/webrender-alpha-mask), commits 676dd65fa5e5926bc640ea6e98cc338394499a36, 7767cbda3d736682572078d8ccc6b9433ac74253, 171d752a655a25db372b3f54e2e7a6b141ab92ad and 0265bc64bd6c9a06633d31411e66596f55ee5be9. The pinned Servo layout patch adds non-none mask stacking-context/flattening decisions and a narrow path in DisplayListBuilder that resolves an embedded PNG alpha image via the existing image resolver, adds an actual WebRender image mask to the existing clip chain, and forces isolation. Pending or failed supported image resolution adds zero-opacity filtering; unsupported values are not claimed to render correctly. Initial support is restricted to a single data:image/png;base64 source under 1 MiB URL length, explicit alpha, no repeat, 100% 100% size, zero-percent positioning, border-box origin/clip, non-root box without a new reference frame. Network sources are excluded because the background image request path has not been validated for CSS mask CORS. No gradient, SVG, luminance, multilayer operation, rounded geometry, transformed/fragmented box or hit-testing conformance is claimed. The mask reference arithmetic branch remains separate.
+
+Six unique replacement anchors matched the fetched pinned blobs c95b023f459eb91f117eea20a3378084ba26a235 (style_ext.rs) and b95c6a378bce2a10564fd59cf77e0943aeb3be8b (display_list/mod.rs). WebRender API 0.70.0 image-mask and forced-isolation signatures were inspected. Three synthetic Python installer tests passed in the Linux container (exact Git blob 42bb6bc0574409b3f3ac3d75b995cf10e5246786). Rust compilation and actual pixel rendering were not executed. The opt-in Windows software-rendering test navigates a loopback fixture, then samples transparent, half-alpha overlapping opaque children, opaque, unmasked-control and failed-image pixels. It must fail on an unmasked or blank entire page.
+
+Use separate pristine pinned Servo checkout and review source before applying; do not overwrite Muse's existing source:
+```powershell
+python "<urn-engine>/upstream/patches/webrender-alpha-mask/apply.py" --self-test
+python "<urn-engine>/upstream/patches/webrender-alpha-mask/apply.py" --source "<pristine pinned Servo checkout>"
+python "<urn-engine>/upstream/patches/webrender-alpha-mask/apply.py" --source "<pristine pinned Servo checkout>" --apply
+Set-Location "<pristine pinned Servo checkout>"
+cargo check -p servo-layout
+```
+Then reconcile the patched layout crate into the URN dependency override graph in a separate integration worktree, verify cargo metadata selects that source, and execute from the webrender-alpha-mask engine branch using the existing prepared Windows toolchain:
+```powershell
+$env:URN_ALPHA_MASK_TEST = "1"
+cargo test -p urn-engine --features servo-backend --test offscreen -- --nocapture
+Remove-Item Env:URN_ALPHA_MASK_TEST
+```
+Expected marker URN_WEBRENDER_ALPHA_MASK_GROUP=PASS is not observed evidence. Actual GPU and software pixels, invalidation after decode, geometry and WPT remain gates. Direct Git cloning failed DNS resolution here and Cargo/rustc are not installed; connector commits succeeded. **Release decision: NO-GO.** 669 tracked targets, not a percentage; three Python tests executed and passed, zero browser/runtime tests executed. Main unchanged.
