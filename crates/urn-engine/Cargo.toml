@@ -5,6 +5,9 @@ edition.workspace = true
 license.workspace = true
 
 [features]
+media-gstreamer = ["servo-backend", "servo/media-gstreamer"]
+webgl = ["servo-backend", "servo/webgl"]
+webgpu = ["servo-backend", "servo/webgpu"]
 servo-multiprocess = ["servo-backend", "servo/multiprocess"]
 brave-content-blocking = ["servo-backend", "dep:servo_net"]
 servo-backend = ["dep:dpi", "dep:euclid", "dep:raw-window-handle", "dep:servo"]
