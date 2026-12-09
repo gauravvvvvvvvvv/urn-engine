@@ -9,6 +9,8 @@ mod api;
 #[cfg(feature = "local-debugger")]
 mod debugger;
 #[cfg(feature = "local-debugger")]
+mod document_inspector;
+#[cfg(feature = "local-debugger")]
 pub use debugger::DebugAction;
 pub use api::*;
 #[cfg(any(test, all(windows, feature = "servo-backend")))]
