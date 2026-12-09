@@ -677,3 +677,49 @@ Expected: 5 direct and 5 signed integration tests. Test real NTFS junction ances
 Trusted download registration, native Save As consent and exclusive attachment takeover remain missing; the earlier original-response mirror and host worker are experimental. The local actor transport still lacks an integrated native debugger frontend and actual breakpoint/pause/resume/step execution. Typed committed-document autofill mutation, actual CSS mask display-list/WebRender integration and OS-enforced site isolation remain incomplete. Arbitrary background-tab transfer/painter reassignment remains open even though active-pane side movement is now implemented. Actual WPT execution requires the prepared pinned runner and compatible baseline/candidate executable; no WPT browser run or score is claimed. Production release trust, Windows installer acceptance and publication remain outstanding.
 
 **Release decision: NO-GO.** 658 tracked acceptance targets, not a completion percentage. Ten installer tests executed and passed in this batch; no new Rust build or browser-level Windows evidence was obtained.
+
+
+## Native download consent and WPT receipt aggregation — December 10, 2026
+
+No new Muse Windows results were supplied. The existing acceptance baseline was not changed.
+
+| Workstream | Implementation | Compilation / tests executed | Windows verified / release-ready |
+|---|---|---|---|
+| [Native download consent](https://github.com/gauravvvvvvvvvv/urn/tree/engineering/native-download-consent) | Native owned GetSaveFileNameW dialog with origin-only title and fixed suggested filename; validates destination and hands approved selection to an original-fetch registration callback and off-UI worker | Two Windows Rust validation tests written, uncompiled and unexecuted | No / No |
+| [WPT receipt aggregation](../scripts/aggregate-wpt-evidence.py) | Verify all shard receipts against common plan, browser binary and source revision; hash original include/report/log; independently check actual report coverage | Four synthetic Python regression tests executed and passed locally | Tooling only / No |
+
+The executed Python source matches committed Git blob fb07d40e0361d837d36a403902178098bd62e8d1. Its tested wpt-shards.py dependency matches blob 787923a87c6bce8f84e66139fb2f0fe116740598. Tests verify preservation of FAIL outcomes, order independence, mixed binary and duplicate shard rejection, report mutation, unusable receipts and actual missing coverage despite a matching hash. No actual Servo browser test or WPT conformance score was obtained.
+
+### Native Save As scope and acceptance
+
+The browser branch extends original-fetch-consumer. It enables the Win32 common dialog API and adds download_consent behind the same nondefault experimental feature. Its owned Save As dialog displays the canonical HTTP(S) origin, rejects URL credentials and fragments, uses a fixed suggested filename instead of a remote header, and does not create or launch a file. It restricts selected paths to local drive paths, rejects reserved names, existing destinations, traversal and reparse-point directory ancestors. This is a preflight under a trusted local filesystem, not protection against a concurrent malicious local filesystem actor. The sink still refuses overwrite.
+
+approve_and_start calls the supplied trusted registration callback only after successful destination consent, then transfers the original-response channel and selected destination into an off-UI worker with a bounded deadline. If starting the worker fails it calls the supplied revocation callback. The eventual host must limit concurrent jobs, retain the worker handle, provide actual trusted request identity and revoke on navigation changes. There is no normal navigation caller, no authenticated committed navigation registration, and no exclusive response diversion in this branch. A boolean passed to the existing receiver is not a replacement for trusted request authentication. Do not register arbitrary renderer-provided request IDs or initiate a second HTTP request. This does not expose a user-facing Save As command in the default browser.
+
+Use a separate compatible Windows worktree and reconcile the exact existing servo-net original-fetch patch and lockfile as described in the earlier report before building:
+
+```powershell
+. ../urn-engine/scripts/enter-windows-dev.ps1
+cargo test -p urn-browser --features original-fetch-consumer download_consent -- --nocapture
+cargo test -p urn-browser --features original-fetch-consumer original_fetch_consumer -- --nocapture
+```
+
+Expected new written tests: rejects_non_http_and_url_credentials and path_and_existing_file_rejected_without_creating_anything. Actual dialog acceptance requires a trusted UI-thread invocation with a live owner window; the normal navigation caller is not yet implemented. Exercise cancellation, valid local new file, existing destination, unsupported network paths, junction ancestry, worker launch failure and real original loopback attachment only after wiring that caller. No actual Windows dialog test, compiler result, or browser download is claimed.
+
+### WPT matched evidence workflow
+
+After running all shards of a prepared pinned Servo runner against a WPT-compatible baseline binary, use the stricter aggregate tool instead of accepting bare reports:
+
+```powershell
+python scripts/aggregate-wpt-evidence.py --self-test
+python scripts/aggregate-wpt-evidence.py --plan "<plan>/plan.json" --shard-dir "<baseline shard 1>" --shard-dir "<baseline shard 2>" --output "<new baseline aggregate.json>"
+python scripts/aggregate-wpt-evidence.py --plan "<plan>/plan.json" --shard-dir "<candidate shard 1>" --shard-dir "<candidate shard 2>" --output "<new candidate aggregate.json>"
+```
+
+Repeat the --shard-dir option for every planned shard. The script checks existing local runner receipts and content hashes; they are not independently signed execution attestations. Preserve the build provenance and actual runner logs and check matched configurations before comparing aggregates. No prepared Servo WPT runner or compatible built browser is available in this session.
+
+### Outstanding release gates
+
+Arbitrary background-tab/painter migration remains blocked by the pinned painter-bound WebView identity; previous active-surface side swapping is a separate feature. Native debugger UI and breakpoint/pause/resume/step verification, trusted document-bound typed autofill, actual CSS mask display-list/WebRender integration, origin-aware OS-enforced site isolation, and exclusive original download response ownership remain unfinished. Production distribution, actual WPT execution and Windows acceptance remain outstanding. No production key was generated, no release was published, and main remains unchanged.
+
+**Release decision: NO-GO.** 660 acceptance targets, not completed capabilities. Four Python tooling tests passed in this batch; no new Rust build or Windows runtime evidence was obtained.
