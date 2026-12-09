@@ -350,6 +350,12 @@ pub trait Session {
     fn observe_responses(&mut self, _enabled: bool) -> Result<(), EngineError> { Err(EngineError::Unsupported) }
     fn drain_response_metadata(&mut self) -> Result<(Vec<ResponseMetadata>, u64), EngineError> { Err(EngineError::Unsupported) }
     fn observe_requests(&mut self, _enabled: bool) -> Result<(), EngineError> { Err(EngineError::Unsupported) }
+    /// Experimental native chrome-only direct attachment. No renderer-provided
+    /// request IDs, cookies or redirect following. Caller must obtain consent.
+    #[cfg(all(windows, feature = "owned-download"))]
+    fn start_direct_attachment(&mut self, _url: &Url, _limit: u64, _confirmed: bool)
+        -> Result<servo_net::urn_original_stream::OwnedDownload, EngineError>
+    { Err(EngineError::Unsupported) }
     /// Request an HTTP-cache clear. This does not clear all site data.
     fn clear_http_cache(&mut self) -> Result<(), EngineError> { Err(EngineError::Unsupported) }
     /// Request clearing cookies and Web Storage (local/session) across known sites.
