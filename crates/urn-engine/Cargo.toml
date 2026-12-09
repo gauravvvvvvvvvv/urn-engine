@@ -5,6 +5,7 @@ edition.workspace = true
 license.workspace = true
 
 [features]
+renderer-confinement-gate = ["servo-multiprocess"]
 servo-multiprocess = ["servo-backend", "servo/multiprocess"]
 brave-content-blocking = ["servo-backend", "dep:servo_net"]
 servo-backend = ["dep:dpi", "dep:euclid", "dep:raw-window-handle", "dep:servo"]
@@ -25,3 +26,9 @@ name = "multiprocess"
 path = "tests/multiprocess.rs"
 harness = false
 required-features = ["servo-multiprocess"]
+
+[[test]]
+name = "renderer_confinement"
+path = "tests/renderer_confinement.rs"
+harness = false
+required-features = ["renderer-confinement-gate"]
