@@ -87,6 +87,7 @@ impl Fixture {
                     "/split-left" => String::from(r#"<!doctype html><title>left pending</title><style>html,body{margin:0;background:rgb(24,130,45)}</style><script>document.title='left-'+(6*7);</script>"#),
                     "/split-right" => String::from(r#"<!doctype html><title>right pending</title><style>html,body{margin:0;background:rgb(44,77,190)}</style><script>document.title='right-'+(6*7);</script>"#),
                     "/icons" => include_str!("../../../tests/fixtures/rendering/icons.html").into(),
+                    "/mask-composite" => include_str!("../../../tests/fixtures/rendering/mask-composite.html").into(),
                     "/half.svg" => {
                         content_type = "image/svg+xml";
                         include_str!("../../../tests/fixtures/rendering/half.svg").into()
@@ -593,6 +594,39 @@ fn real_servo_loads_blocks_paints_and_manages_views() {
         }
     });
     println!("URN_DOM_OUTLINE=PASS");
+    // Separate opt-in gate: never silently count an unsupported compositor as
+    // passing the earlier development baseline.
+    if std::env::var_os("URN_REQUIRE_MASK_COMPOSITOR").is_some() {
+        session.resize(icon_view, Viewport::new(400, 200, 1.0).unwrap()).unwrap();
+        session.navigate(icon_view, &fixture.url("/mask-composite")).unwrap();
+        wait_for(&mut session, "mask fixture", |event| {
+            matches!(event, Event::View { id, event: ViewEvent::TitleChanged(Some(title)) }
+                if id == icon_view && title == "URN mask compositing gate")
+        });
+        session.request_screenshot(icon_view).unwrap();
+        wait_for(&mut session, "actual mask compositor pixel gate", |event| {
+            let Event::View { id, event: ViewEvent::Screenshot(result) } = event else { return false };
+            if id != icon_view { return false; }
+            let image = result.unwrap();
+            assert_eq!((image.width, image.height), (400,200));
+            for (x,y,expected) in [
+                (25,50,255u8),(85,50,0),(125,50,255),(185,50,0),
+                (225,50,255),(260,50,0),(285,50,0),
+                (325,50,0),(360,50,255),(385,50,0),
+                (25,150,255),(60,150,0),(85,150,255),
+                (125,150,255),(160,150,255),(185,150,255),
+                (210,150,128),(250,150,128),(290,150,128),(350,150,255),
+            ] {
+                let i = ((y*400+x)*4) as usize;
+                for actual in &image.rgba[i..i+3] {
+                    assert!(actual.abs_diff(expected)<=1, "mask pixel {x},{y}: {actual} != {expected}");
+                }
+                assert_eq!(image.rgba[i+3],255);
+            }
+            true
+        });
+        println!("URN_MASK_COMPOSITOR=PASS");
+    }
 
     // Optional local stress workload. It is intentionally opt-in so the
     // basic integration check remains suitable for every development build.
