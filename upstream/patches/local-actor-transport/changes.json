@@ -80,6 +80,10 @@
         [
           "    connections.lock().unwrap().remove(&stream_id);\n    let _ = sender.send(DevtoolsControlMsg::ClientExited);",
           "    let _ = stream.shutdown(Shutdown::Both);\n    connections.lock().unwrap().remove(&stream_id);\n    let _ = sender.send(DevtoolsControlMsg::ClientExited);"
+        ],
+        [
+          "/// <https://searchfox.org/mozilla-central/source/devtools/server/actors/object/utils.js#148>",
+          "#[cfg(test)]\nmod urn_local_actor_tests {\n    use super::*;\n    use serde_json::json;\n    use std::time::Duration;\n\n    #[test]\n    fn local_transport_dispatches_real_root_actor() {\n        let (client, endpoint) = local_devtools_pair(true).unwrap();\n        let mut connection: DevtoolsConnection = endpoint.into();\n        let mut registry = ActorRegistry::default();\n        RootActor::register(&mut registry);\n        client.send(&json!({\"to\":\"root\",\"type\":\"listTabs\"})).unwrap();\n        let request = connection.read_json_packet().unwrap().unwrap();\n        registry.handle_message(request.as_object().unwrap(), &mut connection, StreamId(0)).unwrap();\n        let reply = client.receive(Duration::from_millis(50)).unwrap().unwrap();\n        assert_eq!(reply[\"from\"], \"root\");\n        assert_eq!(reply[\"tabs\"], json!([]));\n        client.revoke();\n        registry.cleanup(StreamId(0));\n    }\n}\n\n/// <https://searchfox.org/mozilla-central/source/devtools/server/actors/object/utils.js#148>"
         ]
       ]
     },
@@ -114,6 +118,21 @@
         [
           "pub use crate::servo::{Servo, ServoBuilder};",
           "pub use crate::servo::{Servo, ServoBuilder};\n#[cfg(feature = \"devtools\")]\npub use devtools::{LocalDevtoolsClient, LocalDevtoolsEndpoint, local_devtools_pair};"
+        ]
+      ]
+    },
+    {
+      "package": "servo-devtools",
+      "path": "actor.rs",
+      "upstream_blob": "334c56712e0605e1b3c6d06f19b269c566404bb7",
+      "replacements": [
+        [
+          "warn!(\"Received unexpected message: {msg:?}\");",
+          "warn!(\"Received malformed devtools actor request\");"
+        ],
+        [
+          "warn!(\"Sending devtools protocol error: error={error:?} request={msg:?}\");",
+          "warn!(\"Sending devtools protocol error\");"
         ]
       ]
     }
