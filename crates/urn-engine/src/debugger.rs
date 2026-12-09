@@ -127,6 +127,7 @@ impl LocalDebugger {
         }
         Ok(Some(packet))
     }
+    pub(crate) fn pending(&self)->bool{self.frontend.pending.is_some()}
     pub(crate) fn revoke(&self){self.client.revoke();}
 }
 
