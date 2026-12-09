@@ -14,9 +14,9 @@
 | Broker policy | engineering/renderer-broker-policy | Bounded authorization ledger and regression tests; not wired to OS handle duplication |
 | Native browser | urn: engineering/native-browser | Native host port, tabs, URL session, bookmarks/history, file-sink primitive, tests; no new Windows compile |
 | Profile browser | urn: engineering/profile-controls | Experimental site profile and page zoom wiring, requires profile engine ancestry/override |
-| Release audit | engineering/release-audit | 641-item tracker and inventory generator; two synthetic Python tests passed in Linux (blob f101ad9ebc476b21866c0f2c8a5dd2d8479910ea) |
+| Release audit | engineering/release-audit | 646-item tracker and inventory generator; two synthetic Python tests passed in Linux (blob f101ad9ebc476b21866c0f2c8a5dd2d8479910ea) |
 
-The [capability tracker](../architecture/capability-tracker.csv) preserves 167 historical entries and now adds 474 detailed targets. Component-level references are not assertions of implementation or complete file-level source review. The new acceptance status cells distinguish unassessed, implemented, test-written, previously verified and actually executed synthetic tests. No individual added target is credited as Windows-verified.
+The [capability tracker](../architecture/capability-tracker.csv) preserves 167 historical entries and now adds 479 detailed targets. Component-level references are not assertions of implementation or complete file-level source review. The new acceptance status cells distinguish unassessed, implemented, test-written, previously verified and actually executed synthetic tests. No individual added target is credited as Windows-verified.
 
 ## Required Muse / Windows execution sequence
 
@@ -400,3 +400,61 @@ Use the [update trust and key ceremony notes](https://github.com/gauravvvvvvvvvv
 ### Release decision
 
 **NO-GO.** The tracker now contains 641 acceptance targets. Source-level improvements and three executed synthetic installer tests do not establish daily-driver readiness. Actual Windows confinement, authenticated OS handle brokering, site process isolation and real crash recovery remain open. The integrated download and autofill endpoints, privileged DOM/network debugger, true drag divider/tab transfer, actual CSS mask compositor, verified WPT/media/codec compatibility, Windows profile cleanup, real performance/endurance results and production installer/publication remain unresolved. No untrusted browsing or public release is approved.
+
+
+## Native divider, cleanup supervision and broker leases — December 10, 2026
+
+The existing Windows acceptance run is not interrupted. Main is unchanged. No new Windows results have been received. Source-level changes are on independent engineering branches.
+
+| Workstream | Source implementation | Compiled / executed | Windows-verified | Release-ready |
+|---|---|---|---|---|
+| [Native mouse divider](https://github.com/gauravvvvvvvvvv/urn/tree/engineering/divider-drag) | Dedicated native gutter with mouse capture, resize cursor and clamped physical-coordinate geometry | Rust geometry test written; not compiled or run | No | No |
+| [Temporary-session supervisor](https://github.com/gauravvvvvvvvvv/urn/blob/engineering/divider-drag/crates/urn-browser/src/temporary_root.rs) | Independent outer scratch owner, child status and cleanup after host exit | Windows crash-cleanup acceptance written; not executed | No | No |
+| [OS handle leases](https://github.com/gauravvvvvvvvvv/urn-engine/tree/engineering/os-handle-leases) | Register the previously unregistered routed-policy module, retain exact launcher-owned process handles, broker-opened read-only files and explicit-rights DuplicateHandle, kernel named-pipe client identity binding | Rust and synthetic same-process Windows tests written; not compiled or run | No | No |
+| [Installer snapshot hardening](https://github.com/gauravvvvvvvvvv/urn/blob/engineering/signed-update-verification/scripts/install-preview.py) | Copy-and-hash bounded archive snapshot; extract verified bytes; strict duplicate-field parsing and direct symlink/reparse rejection | Four direct installer and three signed installer tests actually passed on Linux | No | No |
+
+Tested installer Git blob: 08f3691b9ea9815803477c6b890149592833d3e4. The seven tests include the source mutation after snapshot check, input size cap, duplicate manifest fields, symlink rejection, normal install, traversal rejection, signed installation and rollback/failure checks. The signed installer still trusts its dedicated local state directory; this is not a hostile-local-user boundary. Archive snapshotting requires extra disk space (maximum compressed archive snapshot 8 GiB + 16 MiB) and is not power-loss or ACL certification. The previous seven-test count refers to executions in this batch, not seven newly authored test cases.
+
+### Windows acceptance commands
+
+Browser branch engineering/divider-drag extends profile-inspector and uses the same reviewed sibling engine and storage override. Preserve all local overrides; do not reset or overwrite the existing working trees.
+
+```powershell
+. ../urn-engine/scripts/enter-windows-dev.ps1
+$env:CARGO_BUILD_JOBS = "1"
+python scripts/build-preview.py --persistent-profile --test
+python scripts/verify-native-browser.py --exe "<exact staged urn-browser.exe>"
+python scripts/verify-temporary-supervisor.py --exe "<exact staged urn-browser.exe>"
+```
+
+The supervisor test needs a reviewed psutil installation and an isolated Windows test environment. It starts the exact staged executable with --temporary-supervisor, verifies its direct temporary-window child and nested scratch root, writes a synthetic marker, terminates only that child, requires nonzero supervisor exit and an empty scratch parent, and verifies that inherited normal-state sentinels were untouched. Expected marker: URN_TEMPORARY_SUPERVISOR_CRASH_CLEANUP=PASS with executable SHA-256. The test deliberately disables multiprocess mode to isolate host cleanup. It does not establish cleanup after simultaneous supervisor crash or surviving renderer descendants, complete private browsing, secure erasure, or site isolation.
+
+Manual mouse acceptance: open a split pane on two trusted local pages, drag the gutter left and right, check 25–75% bounds, verify both live views remain visible and interactive, release outside the gutter, close during drag, reopen, test DPI scaling and compare with width buttons. Geometry regression test: drag_coordinate_is_bounded_and_dpi_independent. No native visual result or actual tab transfer is claimed.
+
+Engine branch engineering/os-handle-leases:
+
+```powershell
+. ./scripts/enter-windows-dev.ps1
+cargo test --locked -p urn-engine-sandbox --lib -- --nocapture
+```
+
+Expected: existing policy tests, routed frame tests, actual_readonly_handle_and_one_use_ticket, non_pipe_handles_cannot_authenticate. The OS test uses two logical peers in the same process, duplicates a synthetic read-only regular file, verifies reads work and writes fail, and rejects unauthorized rights and replay. It does not demonstrate cross-process or sandbox isolation. The broker uses the process handle from ContentProcess, not a renderer-supplied PID; a connected pipe's kernel-reported client PID is compared to the retained live process object before dispatch. Pipe creation with restrictive ACL and PIPE_REJECT_REMOTE_CLIENTS, actual authenticated reads/replies and backpressure, separate-process test, pipe/section object support, failure-triggered job termination, lifecycle revocation and restricted renderer launch are still open. Never connect a renderer to this prototype by granting it unrestricted PROCESS_DUP_HANDLE or trusting an arbitrary HANDLE number.
+
+Signed preview branch:
+
+```powershell
+python scripts/install-preview.py --self-test
+python scripts/install-signed-preview.py --self-test
+```
+
+Expected: 4 direct installer tests and 3 signed integration tests. No production key, active-version change, signing or publication. Windows root ancestry/reparse races, filesystem permissions, transaction durability and production installer/uninstaller remain open.
+
+### Unresolved upstream interfaces
+
+Pinned Servo revision 4e136d8ef31b7c4748fbfac606ca463f3efd7537 was inspected again. [Fetch implementation](https://github.com/servo/servo/blob/4e136d8ef31b7c4748fbfac606ca463f3efd7537/components/net/fetch/methods.rs) calls FetchTaskTarget::process_response, process_response_chunk and process_response_eof on the original fetch target. [Resource-thread dispatch](https://github.com/servo/servo/blob/4e136d8ef31b7c4748fbfac606ca463f3efd7537/components/net/resource_thread.rs) supplies a FetchChannels::ResponseMsg callback, while pre-response interception cannot take ownership of original response bytes. A real download implementation must route the original navigation response through a trusted attachment/consent decision and a bounded consumer, including cancellation and decoded-length semantics; this batch did not change the upstream routing.
+
+The pinned [DevTools server](https://github.com/servo/servo/blob/4e136d8ef31b7c4748fbfac606ca463f3efd7537/components/devtools/lib.rs) already has DOM, debugger, source, breakpoint and network-event actors. It listens on TCP, accepts a short token as a permission-prompt bypass, and traces complete control messages that may include sensitive data. It must not be enabled as a shortcut on the unsandboxed browser. A reviewed local-only authenticated/consented transport, metadata redaction and bounded response handling are prerequisites. The existing DOM outline remains page-derived diagnostics, not trusted document identity. No new debugger or network response UI is claimed.
+
+The credential coordinator still lacks a trustworthy native typed form mutation endpoint; the page-script evaluator cannot safely substitute for a trusted committed-document service. CSS mask arithmetic is still only a test reference; no display-list/WebRender mask resource integration was made. Site-process isolation, live WebView dragging and complete private profile disposal remain open.
+
+**Release decision: NO-GO.** 646 tracked targets are not a completion percentage. No new browser-level Windows evidence, actual renderer confinement, cross-process broker certification, integrated downloads, secure form fill, CSS masking, full devtools, WPT/media compatibility or production release is claimed.
