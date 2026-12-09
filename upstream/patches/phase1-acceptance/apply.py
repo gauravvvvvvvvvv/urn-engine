@@ -115,7 +115,7 @@ def patch_windows(s):
 def patch_typed(s):
     for kind in ("sender", "receiver"):
         old = f"""        // FIXME(pcwalton): This could panic if the data was corrupt and the index was out of
-        // bounds. We should return an \`Err\` result instead.
+        // bounds. We should return an `Err` result instead.
         Ok(os_ipc_channels_for_deserialization.borrow_mut()[index].to_{kind}())"""
         new = f"""        let mut channels = os_ipc_channels_for_deserialization.borrow_mut();
         let channel = channels.get_mut(index)
@@ -199,15 +199,14 @@ def patch_multiprocess(s):
 
 def patch_mask(s):
     # Preserve existing smoke test while making the known incompatibility an
-    # explicit strict gate. Exact themed background is tested against the
-    # same element's unpainted adjacent background.
+    # explicit strict gate. Every masked mark reveals the article background.
     marker = "        println!(\n            \"Urn mask right-side pixels"
     require(s.count(marker) == 1, "Mask regression fixture missing")
     start = s.index(marker)
     end = s.index("        true\n", start)
     replacement = """        let observed = [pixel(77, 235), pixel(269, 235), pixel(461, 235), pixel(269, 484)];
-        let expected = [tile, tile, tile, pixel(290, 484)];
-        let mask_ok = observed == expected && expected[3] != [242, 246, 251, 255];
+        let expected = [tile; 4];
+        let mask_ok = observed == expected;
         println!("Urn mask right-side pixels (gradient, image, fragment, themed icon): {:?}", observed);
         println!("URN_CSS_MASK_GATE={}", if mask_ok { "PASS" } else { "FAIL" });
         if std::env::var_os("URN_REQUIRE_CSS_MASK").is_some() {
