@@ -16,6 +16,8 @@ use crate::{
     NavigationState, Point, RequestPolicy, Screenshot, Session, Url, ViewEvent, ViewId, Viewport,
 };
 
+use crate::profile::ProfileDirectory;
+
 static STARTED: OnceLock<()> = OnceLock::new();
 
 /// Creates a software rendering session for automated testing and screenshots.
@@ -74,6 +76,8 @@ struct ServoSession {
     events: Events,
     policy: Rc<RequestPolicy>,
     experimental_multiprocess: bool,
+    // Retain the writer lock until after Servo and the rendering surface drop.
+    _profile: Option<ProfileDirectory>,
 }
 
 impl ServoSession {
@@ -85,6 +89,9 @@ impl ServoSession {
         if config.experimental_multiprocess && !cfg!(feature = "servo-multiprocess") {
             return Err(EngineError::Unsupported);
         }
+        let profile = config.persistent_profile.as_deref()
+            .map(ProfileDirectory::open).transpose()
+            .map_err(|_| EngineError::BackendFailed("opening dedicated profile directory"))?;
         surface
             .make_current()
             .map_err(|_| EngineError::BackendFailed("making the context current"))?;
@@ -96,7 +103,8 @@ impl ServoSession {
         let events = Events::default();
         let policy = Rc::new(config.policy);
         let opts = servo::Opts {
-            temporary_storage: true,
+            temporary_storage: profile.is_none(),
+            config_dir: profile.as_ref().map(|directory| directory.path().to_path_buf()),
             multiprocess: config.experimental_multiprocess,
             // Servo's default hard_fail is true for test runners. A multiprocess
             // browser host must use its existing crash-page recovery instead.
@@ -130,6 +138,7 @@ impl ServoSession {
             events,
             policy,
             experimental_multiprocess: config.experimental_multiprocess,
+            _profile: profile,
         })
     }
 
@@ -286,6 +295,15 @@ impl Session for ServoSession {
     fn input(&mut self, id: ViewId, input: Input) -> Result<(), EngineError> {
         let view = self.visible(id)?;
         view.notify_input_event(translate_input(input)?);
+        Ok(())
+    }
+
+    fn set_page_zoom(&mut self, id: ViewId, zoom: f32) -> Result<(), EngineError> {
+        let view = self.view(id)?;
+        if !(0.25..=5.0).contains(&zoom) {
+            return Err(EngineError::InvalidInput);
+        }
+        view.set_page_zoom(zoom);
         Ok(())
     }
 
