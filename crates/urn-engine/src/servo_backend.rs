@@ -426,6 +426,21 @@ impl Session for ServoSession {
         Ok(())
     }
 
+    #[cfg(feature = "response-metadata")]
+    fn observe_responses(&mut self, enabled: bool) -> Result<(), EngineError> {
+        servo_net::fetch::methods::urn_response_metadata::set_enabled(enabled);
+        Ok(())
+    }
+
+    #[cfg(feature = "response-metadata")]
+    fn drain_response_metadata(&mut self) -> Result<(Vec<crate::ResponseMetadata>, u64), EngineError> {
+        let (entries, dropped) = servo_net::fetch::methods::urn_response_metadata::drain();
+        Ok((entries.into_iter().map(|entry| crate::ResponseMetadata {
+            origin: entry.origin, status: entry.status, decoded_bytes: entry.decoded_bytes,
+            completed: entry.completed,
+        }).collect(), dropped))
+    }
+
     fn observe_requests(&mut self, enabled: bool) -> Result<(), EngineError> {
         self.observe_requests.set(enabled);
         if !enabled {
