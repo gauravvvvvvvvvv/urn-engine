@@ -1,0 +1,19 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>URN mask geometry acceptance</title>
+<style>
+html,body { margin:0; padding:0; background:white; }
+.mask { width:120px; height:60px; background:red;
+ mask-image:url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAHgAAAA8CAYAAACtrX6oAAAAm0lEQVR42u3RAQ0AAAjDsEvHOdh4QpdMQZP+pvwtHzBgwIABAwYMGDBgwIABAwYMGDBgwIABAwYMGDBgwIABAwYMGDBgwIABAwYMGDBgwIABAwYMGDBgwIABAwYMGDBgwIABAwYMGDBgwIABAwYMGDBgwIABAwYMGDBgwIABAwYMGDBgwIABAwYMGDBgwIABAwYMGDBgwIAB/wY+rnAHc3EuzsoAAAAASUVORK5CYII=");
+ mask-mode:alpha; mask-repeat:no-repeat; mask-origin:border-box; mask-clip:border-box;
+}
+.position { mask-size:60px 30px; mask-position:100% 50%; }
+.cover { width:60px; mask-size:cover; mask-position:center; }
+.content { box-sizing:content-box; width:100px; height:40px; padding:10px;
+ mask-origin:content-box; mask-clip:content-box; mask-size:100% 100%; mask-position:0 0; }
+.auto { mask-size:60px auto; mask-position:0 0; }
+</style>
+<div class="mask position"></div>
+<div class="mask cover"></div>
+<div class="mask content"></div>
+<div class="mask auto"></div>
