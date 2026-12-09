@@ -74,6 +74,46 @@ impl Fixture {
                         second_count.fetch_add(1, Ordering::Relaxed);
                         String::from("<!doctype html><title>second</title>")
                     }
+                    "/origin-child" => String::from(
+                        r#"<!doctype html><title>origin child</title><script>
+                        let isolated = false;
+                        let storageIsolated = false;
+                        try { void parent.document; } catch (error) {
+                            isolated = error.name === "SecurityError";
+                        }
+                        try { storageIsolated = localStorage.getItem("urn-origin-parent") === null; }
+                        catch (error) { storageIsolated = false; }
+                        parent.postMessage({ isolated, storageIsolated }, "*");
+                        </script>"#,
+                    ),
+                    path if path.starts_with("/origin-parent?port=") => {
+                        let child_port = path
+                            .strip_prefix("/origin-parent?port=")
+                            .and_then(|port| port.parse::<u16>().ok());
+                        match child_port {
+                            Some(child_port) => format!(
+                                r#"<!doctype html><title>origin checking</title><script>
+                                localStorage.setItem("urn-origin-parent", "parent-only");
+                                const expectedOrigin = "http://localhost:{child_port}";
+                                window.addEventListener("message", event => {{
+                                    const frame = document.querySelector("iframe");
+                                    if (event.origin !== expectedOrigin ||
+                                        event.source !== frame.contentWindow) return;
+                                    let parentIsolated = false;
+                                    try {{ void frame.contentWindow.document; }} catch (error) {{
+                                        parentIsolated = error.name === "SecurityError";
+                                    }}
+                                    document.title = event.data.isolated &&
+                                        event.data.storageIsolated && parentIsolated &&
+                                        localStorage.getItem("urn-origin-parent") === "parent-only"
+                                        ? "origin isolated" : "origin failure";
+                                }});
+                                </script>
+                                <iframe src="http://localhost:{child_port}/origin-child"></iframe>"#
+                            ),
+                            None => String::from("<!doctype html><title>invalid fixture port</title>"),
+                        }
+                    }
                     "/control" => {
                         control_count.fetch_add(1, Ordering::Relaxed);
                         String::from("control reached")
@@ -199,6 +239,7 @@ fn wait_for(session: &mut impl Session, mut check: impl FnMut(Event) -> bool) {
 #[test]
 fn real_servo_loads_blocks_paints_and_manages_views() {
     let fixture = Fixture::start();
+    let cross_origin = Fixture::start();
     fixture.verify_denied_endpoint();
     let mut policy = RequestPolicy::default();
     policy.deny_host("127.0.0.1").unwrap();
@@ -303,6 +344,21 @@ fn real_servo_loads_blocks_paints_and_manages_views() {
         ),
         Err(EngineError::InvalidInput)
     );
+    // Separate loopback ports are separate origins. Both servers are allowed
+    // by request policy, so this tests the engine's own origin/storage rules.
+    let origin_url = fixture.url(&format!("/origin-parent?port={}", cross_origin.port));
+    session.navigate(views[1], &origin_url).unwrap();
+    wait_for(&mut session, |event| {
+        match event {
+            Event::View { id, event: ViewEvent::TitleChanged(Some(title)) }
+                if id == views[1] => {
+                    assert_ne!(title, "origin failure", "cross-origin isolation failed");
+                    title == "origin isolated"
+                }
+            _ => false,
+        }
+    });
+
     // Optional local stress workload. It is intentionally opt-in so the
     // basic integration check remains suitable for every development build.
     if std::env::var_os("URN_ENGINE_STRESS").is_some() {
