@@ -79,6 +79,7 @@ struct ServoSession {
     surface: Rc<dyn RenderingContext>,
     _window: Option<Box<dyn Any>>,
     auxiliary: BTreeMap<ViewId, AuxiliarySurface>,
+    auxiliary_limit: usize,
     active: Option<ViewId>,
     pending_navigation: BTreeMap<ViewId, Url>,
     next_view: u64,
@@ -107,6 +108,8 @@ impl ServoSession {
         if config.local_debugger_confirmed && (config.persistent_profile.is_some() || config.experimental_multiprocess) {
             return Err(EngineError::Unsupported);
         }
+        let auxiliary_limit = config.independent_surface_limit.unwrap_or(1);
+        if !(1..=8).contains(&auxiliary_limit) { return Err(EngineError::InvalidInput); }
         let profile = config.persistent_profile.as_deref().map(ProfileDirectory::open).transpose()
             .map_err(|_| EngineError::BackendFailed("opening dedicated profile directory"))?;
         surface
@@ -157,6 +160,7 @@ impl ServoSession {
             surface,
             _window: window,
             auxiliary: BTreeMap::new(),
+            auxiliary_limit,
             active: None,
             pending_navigation: BTreeMap::new(),
             next_view: 1,
@@ -203,8 +207,8 @@ impl ServoSession {
     }
 
     fn check_auxiliary_capacity(&self) -> Result<(), EngineError> {
-        // At most one second pane for this first integration.
-        if !self.auxiliary.is_empty() {
+        // Hidden independent views also own a painter and count against the budget.
+        if self.auxiliary.len() >= self.auxiliary_limit {
             return Err(EngineError::BackendFailed("auxiliary surface limit reached"));
         }
         Ok(())
