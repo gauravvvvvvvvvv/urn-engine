@@ -89,6 +89,7 @@ try {
     Pop-Location
     Write-Host "`nEvidence: $reportDir"
 }
-$results | Format-Table name, status, exit_code, elapsed_ms
+$results | ForEach-Object { [pscustomobject]$_ } |
+    Format-Table name, status, exit_code, elapsed_ms
 if ($results | Where-Object status -eq 'failed') { exit 1 }
 exit 0

@@ -4,20 +4,17 @@ GitHub is source control only. Builds, tests, dependency audits and packaging ha
 
 ## 1. Prepare the existing environment
 
-Use PowerShell 7 in an x64 Visual Studio developer shell. Preserve the existing Servo build caches, pinned checkout, Rust toolchain and verified SpiderMonkey archive.
+Use x64 PowerShell 7. The setup script finds Visual Studio and LLVM, validates the SDK and checks the SpiderMonkey archive against the workspace pin. When CMake or Ninja is missing from `PATH`, it checks for the Visual Studio CMake Tools component in the installed instances. It configures the current shell, preserving the dependency cache and build profile.
 
 Follow [the pinned baseline instructions](servo-baseline.md). On the originally audited VS 2026/MSVC 14.52 installation, use matching LLVM 22+ with its resource headers. If needed, use MSVC for AWS-LC as documented there. Do not use TLS-bypass flags or change the locked dependency graph to get a build to pass.
 
 ```powershell
 git status --short
-git pull --ff-only
+. ./scripts/enter-windows-dev.ps1
 cargo xtask doctor
-$env:CARGO_PROFILE_DEV_DEBUG = '0'
-# If using the audited MSVC/AWS-LC workaround:
-$env:AWS_LC_SYS_CC = (Get-Command cl.exe).Source
 ```
 
-Set LIBCLANG_PATH, MOZJS_ARCHIVE and URN_SERVO_CHECKOUT to the already verified local paths when necessary. Do not invent paths. The baseline guide gives the pinned archive hash.
+Use `-LlvmBin` and `-MozJsArchive` to pass alternate local paths. `URN_LLVM_BIN`, `MOZJS_ARCHIVE` and `URN_SERVO_CHECKOUT` can also be set for the current shell. Preserve the build profile used by the warm cache. The baseline guide records separate flags for the isolated upstream build.
 
 Install cargo-deny 0.22.3 if it is not already available:
 

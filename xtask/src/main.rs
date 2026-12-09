@@ -172,7 +172,9 @@ fn test_engine(args: impl IntoIterator<Item = OsString>) -> Result<(), Box<dyn E
     // Integration test executables live in target/debug/deps, not next to
     // the staged demo. Include the ANGLE DLL directory in their loader path.
     let executable = build_demo(std::iter::empty())?;
-    let runtime = executable.parent().ok_or("demo runtime directory missing")?;
+    let runtime = executable
+        .parent()
+        .ok_or("demo runtime directory missing")?;
     let current_path = env::var_os("PATH").unwrap_or_default();
     let search_path = env::join_paths(
         std::iter::once(runtime.to_path_buf()).chain(env::split_paths(&current_path)),
@@ -180,10 +182,9 @@ fn test_engine(args: impl IntoIterator<Item = OsString>) -> Result<(), Box<dyn E
     run(cargo(&[
         "test",
         "--locked",
-        "-p",
-        "urn-engine",
+        "--workspace",
         "--features",
-        "servo-backend",
+        "urn-engine/servo-backend",
     ])
     .env("PATH", search_path)
     .args(args))

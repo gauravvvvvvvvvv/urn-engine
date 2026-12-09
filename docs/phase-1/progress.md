@@ -5,21 +5,21 @@ The target is `0.1.0-dev` for controlled development with trusted test content.
 | Milestone | Status | Acceptance evidence or pending gate |
 | --- | --- | --- |
 | E01 Repository foundation | Verified | Both repositories acquired, original scaffold audited, Rust 1.99.1 pinned. Windows formatting, Clippy and default workspace checks passed. |
-| E02 Servo baseline | In progress | Release and source revision pinned. Unmodified Windows build, rendering, tests and measurements pending. |
+| E02 Servo baseline | Build reproduced | Unmodified Windows x64 servoshell built in 26m 33s. Headless rendering and a DOM WPT smoke test passed. Native upstream interaction and matched measurements remain open. |
 | E03 Public embedding API | In progress | Public Rust contract compiles independently of Servo. Viewport and policy tests pass. Complete lifecycle and event conformance remains open. |
-| E04 Servo runtime | In progress | Servo builders, callbacks and event loop wired in the optional backend. Native compilation and execution verification pending. |
-| E05 Graphics | In progress | Native and software surface code written. Verify GPU frames, resize, DPI, occlusion and screenshots. |
+| E04 Servo runtime | Native smoke verified | The Windows native demo compiled, ran a loopback DOM/CSS/JavaScript fixture and exited cleanly. Full integration remains open. |
+| E05 Graphics | Partial verification | The Win32 viewport filled the client area below the toolbar, without caption or resize frame. Offscreen readback verified page and SVG control pixels. Cross-monitor DPI and visual painting regressions require separate checks. |
 | E06 Input | In progress | Native keyboard, pointer, wheel and IME translation written. Verify focus, forms, selection and clipboard. |
 | E07 Navigation | In progress | Load, reload and traversal connected. The pinned API lacks a host stop command and correlated terminal load IDs. |
-| E08 Multiple WebViews | In progress | View creation, selection and disposal wired. Run ten-view lifecycle and resource tests. |
-| E09 Network policy | In progress | Exact-host and scheme rules tested independently. Verify blocked requests with local destination counters. |
-| E10 Storage and permissions | In progress | Temporary storage requested and permission callbacks deny by default. Verify origin boundaries and storage lifecycle in Servo. |
+| E08 Multiple WebViews | Partial verification | Ten views, switching, hide and input gating, and destruction passed. The short stress run completed 500 create/destroy cycles. Resource recovery and longer endurance require measurement. |
+| E09 Network policy | Partial verification | Loopback counters verify the allowed Fetch and redirect responses and zero traffic to the denied destination. HTTPS and broader request-path coverage remain open. |
+| E10 Storage and permissions | Partial verification | Cross-origin DOM and `localStorage` isolation passed across two loopback origins. Separate permission and profile lifecycle fixtures remain open. |
 | E11 IPC and process lifecycle | In progress | The probe rejected malformed traffic and terminated a stalled worker. General renderer supervision and crash recovery remain open. |
 | E12 Windows sandbox | Prototype verified | Real AppContainer child returned Windows access denied for the synthetic file. Renderer integration, resource brokering and broader restrictions remain open. |
-| E13 Reference embedder | In progress | Standalone executable source and native controls written. Compiled rendering and user interaction remain pending. |
-| E14 Compatibility | Pending | Compare local fixtures and WPT results with pinned servoshell. |
-| E15 Performance | Pending | Record real timings, resources and endurance against upstream. |
-| E16 Local verification and packaging | In progress | Hosted CI removed by project decision. Local report runner and preview staging implemented; full local native validation and package smoke run pending. |
+| E13 Reference embedder | Partial verification | Standalone Windows executable opened the local performance page and reached the script's ready marker. End-to-end native input remains open. |
+| E14 Compatibility | Partial verification | Pinned Servo passed 80 DOM subtests and a clip-path reftest. Urn, pinned Servo and the 2026-12-08 Servo nightly reproduced three mask failures that Chrome, Firefox and WebKit rendered correctly. An Urn WPT comparison and exact MDN attribution remain open. |
+| E15 Performance | Partial verification | Three runs per build compare debug Urn, optimized Urn and pinned servoshell on the same fixture. Short navigation, view and resize stress passed. Frame timing, cold starts and endurance remain open. |
+| E16 Local verification and packaging | Partial verification | The local report passed environment, formatting, unit, sandbox probe, native build, engine integration and full Clippy checks. The dependency audit failed on three inherited advisories. Preview packaging remains open. |
 | E17 Documentation and audit | In progress | Architecture, baseline and security documented. Final evidence and release audit remain pending. |
 
 ## Initial audit
@@ -36,7 +36,7 @@ The target is `0.1.0-dev` for controlled development with trusted test content.
 - `cargo xtask upstream` confirmed the servoshell source checkout is at the expected revision with no tracked modifications.
 - `cargo xtask security` observed `ERROR_ACCESS_DENIED` in the AppContainer, rejected a malformed request and terminated a stalled child. See [Windows isolation](../security/windows-isolation.md).
 - Updated five dependencies within compatible version ranges after the RustSec scan. License, source and ban checks passed. Three inherited advisories remain open. See [dependency audit](../security/dependency-audit.md).
-- The native host, Servo integration suite, upstream WPT, performance comparisons, local full verification and release package need verification before Phase 1 can close.
+- Full integration, broader compatible upstream and Urn results, matched performance comparisons, local full verification and release packaging remain release gates.
 
 ## Local-only continuation (2026-12-09)
 
@@ -44,4 +44,7 @@ The target is `0.1.0-dev` for controlled development with trusted test content.
 - Strengthened the offscreen suite with an independently reachable denied endpoint, successful Fetch control, navigation rejection, reload, forward completion, second-view readiness, hidden input and malformed input checks. Added a real cross-origin iframe/storage fixture with separate loopback servers, plus opt-in navigation, lifecycle and resize stress workloads.
 - Added local verification logs, JSON evidence, a manual HTML/CSS/JavaScript smoke fixture and clean timestamped preview staging. Native tests explicitly load the staged ANGLE DLL directory.
 - Added the backend-independent cursor event, native cursor mapping and IME commit handling based on the pinned upstream reference host.
-- These continuation changes are source-reviewed but not compiled or executed on Windows yet. Run the [local verification procedure](../development/local-verification.md). Earlier Windows test results apply to the earlier revision only.
+- The native window check passed in both development profiles at 120 DPI (125%). It measured a 1,438 × 823 viewport below the 115 px toolbar at startup, an 832 × 438 viewport after resize and a 1,920 × 876 viewport when maximized. Win32 reported focus on the page child after startup. Minimize and restore preserved the resized bounds and closing returned exit code 0. Cross-monitor DPI transitions, keyboard interaction and visual repaint behavior still need dedicated checks.
+- The software compositor now paints the active view when Servo signals frame readiness, including the frame that completes an asynchronous screenshot. A separate loopback failure came from Winsock preserving the listener's nonblocking mode on accepted sockets. A delayed-write reproduction returned `WSAEWOULDBLOCK` before switching the accepted socket to blocking mode and read `GET` after the fix. The real integration passed after the repair, then passed ten fresh process runs and the opt-in run covering 1,000 navigations, 500 view lifecycle cycles and 1,000 resizes. [Winsock accept](https://learn.microsoft.com/en-us/windows/win32/api/winsock2/nf-winsock2-accept) · [Integration fixture](../../crates/urn-engine/tests/offscreen.rs)
+- The local architecture inventory maps 167 capabilities and records adoption decisions at component boundaries. [Current architecture](../architecture/current-state.md) · [Adoption audit](../architecture/cross-engine-reuse-audit.md) · [Phase 2 backlog](../architecture/technical-debt.md)
+- Windows setup validated installed LLVM and its resource headers, MSVC, the Windows SDK and the pinned SpiderMonkey archive. [Local verification](../development/local-verification.md) · [Rendering evidence](../architecture/rendering-compatibility.md) · [Performance evidence](../performance/baseline.md)

@@ -1,0 +1,7 @@
+# Licensing and provenance
+
+Urn Engine is MPL-2.0. Distribution must carry the applicable texts and notices for the actual locked graph and native runtimes. Use the dependency audit as inventory, and inspect bundled code and resources that Cargo metadata cannot see. [License](../../LICENSE) · [Notices](../../THIRD_PARTY_NOTICES.md)
+
+Servo and Gecko source are evaluated under their repository and file-specific licenses. Blink is reviewed under Chromium's license and file headers. WebKit uses file-specific BSD and LGPL terms. The Rust `adblock` crate declares MPL-2.0 and its default `single-thread` feature keeps its `Engine` from implementing `Send` and `Sync`. Assign it a policy owner before importing it, and review rule-list terms separately. No source from these alternatives was copied by this audit. [Servo license](https://github.com/servo/servo/blob/v0.8.0/LICENSE) · [Gecko licensing](https://www.mozilla.org/MPL/) · [Chromium license](https://chromium.googlesource.com/chromium/src/+/main/LICENSE) · [WebKit licensing](https://webkit.org/licensing-webkit/) · [Brave manifest](https://github.com/brave/adblock-rust/blob/master/Cargo.toml)
+
+Every port begins by recording exact revision, source paths, file-level terms and required attribution. Review modified MPL files, redistributed binaries and candidate LGPL compliance before packaging. Review media codecs, patent obligations and DRM separately. The preview bundle's preliminary notice files do not establish final distribution clearance.

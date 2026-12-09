@@ -15,9 +15,11 @@ use urn_engine::{
 
 struct Fixture {
     port: u16,
+    denied_port: u16,
     allowed: Arc<AtomicUsize>,
     second: Arc<AtomicUsize>,
     control: Arc<AtomicUsize>,
+    redirects: Arc<AtomicUsize>,
     denied: Arc<AtomicUsize>,
     stop: Arc<AtomicBool>,
     worker: Option<JoinHandle<()>>,
@@ -28,17 +30,28 @@ impl Fixture {
         let listener = TcpListener::bind("127.0.0.1:0").unwrap();
         listener.set_nonblocking(true).unwrap();
         let port = listener.local_addr().unwrap().port();
+        let denied_listener = TcpListener::bind("127.0.0.2:0").unwrap();
+        denied_listener.set_nonblocking(true).unwrap();
+        let denied_port = denied_listener.local_addr().unwrap().port();
         let allowed = Arc::new(AtomicUsize::new(0));
         let second = Arc::new(AtomicUsize::new(0));
         let control = Arc::new(AtomicUsize::new(0));
+        let redirects = Arc::new(AtomicUsize::new(0));
         let denied = Arc::new(AtomicUsize::new(0));
         let stop = Arc::new(AtomicBool::new(false));
         let (allowed_count, denied_count, shutdown) =
             (allowed.clone(), denied.clone(), stop.clone());
-        let (second_count, control_count) = (second.clone(), control.clone());
+        let (second_count, control_count, redirect_count) =
+            (second.clone(), control.clone(), redirects.clone());
         let worker = thread::spawn(move || {
             while !shutdown.load(Ordering::Relaxed) {
-                let (mut stream, _) = match listener.accept() {
+                let (mut stream, _) = match listener.accept().or_else(|error| {
+                    if error.kind() == std::io::ErrorKind::WouldBlock {
+                        denied_listener.accept()
+                    } else {
+                        Err(error)
+                    }
+                }) {
                     Ok(connection) => connection,
                     Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
                         thread::sleep(Duration::from_millis(5));
@@ -46,6 +59,9 @@ impl Fixture {
                     }
                     Err(error) => panic!("fixture accept failed: {error}"),
                 };
+                // Winsock accept inherits the listener's nonblocking mode.
+                // Read timeouts apply only after switching back to blocking I/O.
+                stream.set_nonblocking(false).unwrap();
                 stream
                     .set_read_timeout(Some(Duration::from_secs(2)))
                     .unwrap();
@@ -60,14 +76,21 @@ impl Fixture {
                 let path = line.split_whitespace().nth(1).unwrap_or_default();
                 let mut status = "200 OK";
                 let mut headers = String::new();
+                let mut content_type = "text/html; charset=utf-8";
                 let body = match path {
+                    "/icons" => include_str!("../../../tests/fixtures/rendering/icons.html").into(),
+                    "/half.svg" => {
+                        content_type = "image/svg+xml";
+                        include_str!("../../../tests/fixtures/rendering/half.svg").into()
+                    }
                     "/blocked" => {
                         denied_count.fetch_add(1, Ordering::Relaxed);
                         String::from("This request should have been blocked")
                     }
                     "/redirect" => {
+                        redirect_count.fetch_add(1, Ordering::Relaxed);
                         status = "302 Found";
-                        headers = format!("Location: http://127.0.0.1:{port}/blocked\r\n");
+                        headers = format!("Location: http://127.0.0.2:{denied_port}/blocked\r\n");
                         String::new()
                     }
                     "/second" => {
@@ -94,7 +117,7 @@ impl Fixture {
                             Some(child_port) => format!(
                                 r#"<!doctype html><title>origin checking</title><script>
                                 localStorage.setItem("urn-origin-parent", "parent-only");
-                                const expectedOrigin = "http://localhost:{child_port}";
+                                const expectedOrigin = "http://127.0.0.1:{child_port}";
                                 window.addEventListener("message", event => {{
                                     const frame = document.querySelector("iframe");
                                     if (event.origin !== expectedOrigin ||
@@ -109,9 +132,11 @@ impl Fixture {
                                         ? "origin isolated" : "origin failure";
                                 }});
                                 </script>
-                                <iframe src="http://localhost:{child_port}/origin-child"></iframe>"#
+                                <iframe src="http://127.0.0.1:{child_port}/origin-child"></iframe>"#
                             ),
-                            None => String::from("<!doctype html><title>invalid fixture port</title>"),
+                            None => {
+                                String::from("<!doctype html><title>invalid fixture port</title>")
+                            }
                         }
                     }
                     "/control" => {
@@ -126,7 +151,7 @@ impl Fixture {
                             <style>body {{ background: rgb(24, 130, 45); }}</style>
                             <script>
                             Promise.allSettled([
-                                fetch("http://127.0.0.1:{port}/blocked"),
+                                fetch("http://127.0.0.2:{denied_port}/blocked"),
                                 fetch("/redirect"),
                                 fetch("/control").then(response => response.text())
                             ]).then(results => {{
@@ -142,7 +167,8 @@ impl Fixture {
                     }
                     path if path.strip_prefix("/stress-").is_some_and(|n| {
                         !n.is_empty() && n.bytes().all(|byte| byte.is_ascii_digit())
-                    }) => {
+                    }) =>
+                    {
                         let title = &path[1..];
                         format!("<!doctype html><title>{title}</title>")
                     }
@@ -156,18 +182,20 @@ impl Fixture {
                         Ok(_) => {}
                     }
                 }
-                let _ = write!(
-                    stream,
-                    "HTTP/1.1 {status}\r\n{headers}Content-Type: text/html; charset=utf-8\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
+                let response = format!(
+                    "HTTP/1.1 {status}\r\n{headers}Content-Type: {content_type}\r\nAccess-Control-Allow-Origin: *\r\nCache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{body}",
                     body.len()
                 );
+                let _ = stream.write_all(response.as_bytes());
             }
         });
         Self {
             port,
+            denied_port,
             allowed,
             second,
             control,
+            redirects,
             denied,
             stop,
             worker: Some(worker),
@@ -178,16 +206,15 @@ impl Fixture {
     /// of the engine. A DNS or connection failure must not masquerade as blocking.
     fn verify_denied_endpoint(&self) {
         use std::io::Read;
-        let mut stream = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+        let mut stream = TcpStream::connect(("127.0.0.2", self.denied_port)).unwrap();
         stream
             .set_read_timeout(Some(Duration::from_secs(5)))
             .unwrap();
-        write!(
-            stream,
-            "GET /blocked HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\n\r\n",
-            self.port
-        )
-        .unwrap();
+        let request = format!(
+            "GET /blocked HTTP/1.1\r\nHost: 127.0.0.2:{}\r\nConnection: close\r\n\r\n",
+            self.denied_port
+        );
+        stream.write_all(request.as_bytes()).unwrap();
         let mut response = String::new();
         stream.read_to_string(&mut response).unwrap();
         assert!(response.starts_with("HTTP/1.1 200 OK"));
@@ -195,7 +222,7 @@ impl Fixture {
     }
 
     fn url(&self, path: &str) -> Url {
-        Url::parse(&format!("http://localhost:{}{path}", self.port)).unwrap()
+        Url::parse(&format!("http://127.0.0.1:{}{path}", self.port)).unwrap()
     }
 }
 
@@ -208,7 +235,8 @@ impl Drop for Fixture {
     }
 }
 
-fn wait_for(session: &mut impl Session, mut check: impl FnMut(Event) -> bool) {
+fn wait_for(session: &mut impl Session, operation: &str, mut check: impl FnMut(Event) -> bool) {
+    let mut recent = std::collections::VecDeque::with_capacity(12);
     let deadline = Instant::now() + Duration::from_secs(30);
     while Instant::now() < deadline {
         let mut matched = false;
@@ -226,6 +254,18 @@ fn wait_for(session: &mut impl Session, mut check: impl FnMut(Event) -> bool) {
                 ),
                 "WebView crashed while waiting"
             );
+            if !matches!(
+                &event,
+                Event::View {
+                    event: ViewEvent::FrameReady | ViewEvent::Screenshot(_),
+                    ..
+                }
+            ) {
+                if recent.len() == 12 {
+                    recent.pop_front();
+                }
+                recent.push_back(format!("{event:?}"));
+            }
             matched |= check(event);
         }
         if matched {
@@ -233,7 +273,7 @@ fn wait_for(session: &mut impl Session, mut check: impl FnMut(Event) -> bool) {
         }
         thread::sleep(Duration::from_millis(5));
     }
-    panic!("timed out waiting for an engine event");
+    panic!("timed out during {operation}; recent events: {recent:#?}");
 }
 
 #[test]
@@ -242,7 +282,7 @@ fn real_servo_loads_blocks_paints_and_manages_views() {
     let cross_origin = Fixture::start();
     fixture.verify_denied_endpoint();
     let mut policy = RequestPolicy::default();
-    policy.deny_host("127.0.0.1").unwrap();
+    policy.deny_host("127.0.0.2").unwrap();
     let viewport = Viewport::new(320, 240, 1.0).unwrap();
     let started = Instant::now();
     let mut session = start_offscreen(EngineConfig { policy, wake: None }, viewport).unwrap();
@@ -261,24 +301,45 @@ fn real_servo_loads_blocks_paints_and_manages_views() {
     assert_eq!(
         session.navigate(
             first,
-            &Url::parse(&format!("http://127.0.0.1:{}/blocked", fixture.port)).unwrap()
+            &Url::parse(&format!("http://127.0.0.2:{}/blocked", fixture.denied_port)).unwrap()
         ),
         Err(EngineError::NavigationDenied)
     );
     assert_eq!(session.stop(first), Err(EngineError::Unsupported));
+
     let navigation_started = Instant::now();
     session.navigate(first, &fixture.url("/fixture")).unwrap();
-    wait_for(&mut session, |event| {
-        matches!(event, Event::View { id, event: ViewEvent::TitleChanged(Some(title)) }
-            if id == first && title == "fixture ready")
-    });
+    wait_for(
+        &mut session,
+        "initial HTML, JavaScript, and Fetch checks",
+        |event| {
+            if let Event::View {
+                id,
+                event: ViewEvent::TitleChanged(Some(title)),
+            } = event
+                && id == first
+            {
+                assert!(
+                    !matches!(title.as_str(), "Error loading page" | "unexpected request"),
+                    "fixture title {title:?} on port {} (page {}, control {}, denied {})",
+                    fixture.port,
+                    fixture.allowed.load(Ordering::Relaxed),
+                    fixture.control.load(Ordering::Relaxed),
+                    fixture.denied.load(Ordering::Relaxed)
+                );
+                return title == "fixture ready";
+            }
+            false
+        },
+    );
     let fixture_loaded = navigation_started.elapsed();
     assert_eq!(fixture.allowed.load(Ordering::Relaxed), 1);
     assert_eq!(fixture.control.load(Ordering::Relaxed), 1);
+    assert_eq!(fixture.redirects.load(Ordering::Relaxed), 1);
     assert_eq!(fixture.denied.load(Ordering::Relaxed), 0);
     session.present(first).unwrap();
     session.request_screenshot(first).unwrap();
-    wait_for(&mut session, |event| {
+    wait_for(&mut session, "screenshot capture", |event| {
         let Event::View {
             id,
             event: ViewEvent::Screenshot(result),
@@ -294,25 +355,25 @@ fn real_servo_loads_blocks_paints_and_manages_views() {
         true
     });
     let navigation = session.navigate(first, &fixture.url("/second")).unwrap();
-    wait_for(&mut session, |event| {
+    wait_for(&mut session, "second page title", |event| {
         matches!(event, Event::View { id, event: ViewEvent::TitleChanged(Some(title)) }
             if id == first && title == "second")
     });
     let before_reload = fixture.second.load(Ordering::Relaxed);
     session.reload(first).unwrap();
-    wait_for(&mut session, |event| {
+    wait_for(&mut session, "reload completion", |event| {
         matches!(event, Event::View {
             id,
             event: ViewEvent::LoadState(urn_engine::NavigationState::Complete),
         } if id == first && fixture.second.load(Ordering::Relaxed) > before_reload)
     });
     session.back(first).unwrap();
-    wait_for(&mut session, |event| {
+    wait_for(&mut session, "back navigation", |event| {
         matches!(event, Event::View { id, event: ViewEvent::UrlChanged(url) }
             if id == first && url.path() == "/fixture")
     });
     session.forward(first).unwrap();
-    wait_for(&mut session, |event| {
+    wait_for(&mut session, "forward navigation", |event| {
         matches!(event, Event::View { id, event: ViewEvent::UrlChanged(url) }
             if id == first && url.path() == "/second")
     });
@@ -323,7 +384,7 @@ fn real_servo_loads_blocks_paints_and_manages_views() {
         .unwrap();
     let next = session.navigate(views[1], &fixture.url("/second")).unwrap();
     assert_ne!(navigation, next);
-    wait_for(&mut session, |event| {
+    wait_for(&mut session, "second WebView title", |event| {
         matches!(event, Event::View { id, event: ViewEvent::TitleChanged(Some(title)) }
             if id == views[1] && title == "second")
     });
@@ -348,15 +409,66 @@ fn real_servo_loads_blocks_paints_and_manages_views() {
     // by request policy, so this tests the engine's own origin/storage rules.
     let origin_url = fixture.url(&format!("/origin-parent?port={}", cross_origin.port));
     session.navigate(views[1], &origin_url).unwrap();
-    wait_for(&mut session, |event| {
-        match event {
-            Event::View { id, event: ViewEvent::TitleChanged(Some(title)) }
-                if id == views[1] => {
-                    assert_ne!(title, "origin failure", "cross-origin isolation failed");
-                    title == "origin isolated"
-                }
+    wait_for(
+        &mut session,
+        "cross-origin DOM and storage checks",
+        |event| match event {
+            Event::View {
+                id,
+                event: ViewEvent::TitleChanged(Some(title)),
+            } if id == views[1] => {
+                assert_ne!(title, "origin failure", "cross-origin isolation failed");
+                title == "origin isolated"
+            }
             _ => false,
-        }
+        },
+    );
+
+    let icon_view = views[1];
+    session
+        .resize(icon_view, Viewport::new(640, 570, 1.0).unwrap())
+        .unwrap();
+    session.navigate(icon_view, &fixture.url("/icons")).unwrap();
+    wait_for(&mut session, "icon fixture navigation", |event| {
+        matches!(event, Event::View { id, event: ViewEvent::TitleChanged(Some(title)) }
+            if id == icon_view && title == "URN icon rendering fixture")
+    });
+    session.request_screenshot(icon_view).unwrap();
+    wait_for(&mut session, "icon fixture pixel comparison", |event| {
+        let Event::View {
+            id,
+            event: ViewEvent::Screenshot(result),
+        } = event
+        else {
+            return false;
+        };
+        assert_eq!(id, icon_view);
+        let image = result.unwrap();
+        assert_eq!((image.width, image.height), (640, 570));
+        let pixel = |x, y| {
+            let i = ((y * image.width + x) * 4) as usize;
+            <[u8; 4]>::try_from(&image.rgba[i..i + 4]).unwrap()
+        };
+        let foreground = [33, 170, 121, 255];
+        let tile = [37, 54, 72, 255];
+        assert_eq!(pixel(45, 110), foreground, "solid control");
+        assert_eq!(pixel(235, 110), foreground, "external SVG image left");
+        assert_eq!(pixel(269, 110), tile, "external SVG image right");
+        assert_eq!(pixel(425, 110), foreground, "inline SVG left");
+        assert_eq!(pixel(461, 110), tile, "inline SVG right");
+        assert_eq!(pixel(45, 360), foreground, "clip-path left");
+        assert_eq!(pixel(77, 360), tile, "clip-path right");
+        assert_eq!(pixel(235, 484), [242, 246, 251, 255], "themed icon left");
+        println!(
+            "Urn mask right-side pixels (gradient, image, fragment, themed icon): {:?}",
+            [
+                pixel(77, 235),
+                pixel(269, 235),
+                pixel(461, 235),
+                pixel(269, 484)
+            ]
+        );
+        true
     });
 
     // Optional local stress workload. It is intentionally opt-in so the
@@ -370,7 +482,7 @@ fn real_servo_loads_blocks_paints_and_manages_views() {
             let title = format!("stress-{i}");
             let url = fixture.url(&format!("/{title}"));
             session.navigate(views[1], &url).unwrap();
-            wait_for(&mut session, |event| {
+            wait_for(&mut session, "stress navigation", |event| {
                 matches!(event, Event::View {
                     id, event: ViewEvent::TitleChanged(Some(observed))
                 } if id == views[1] && observed == title)
@@ -380,7 +492,9 @@ fn real_servo_loads_blocks_paints_and_manages_views() {
         durations.sort_unstable();
         println!(
             "1000 navigations: total {:?}, median {:?}, p95 {:?}",
-            start.elapsed(), durations[499], durations[949]
+            start.elapsed(),
+            durations[499],
+            durations[949]
         );
         let start = Instant::now();
         for _ in 0..500 {
@@ -388,9 +502,14 @@ fn real_servo_loads_blocks_paints_and_manages_views() {
             session.destroy_view(id).unwrap();
             for event in session.poll() {
                 assert!(
-                    !matches!(event, Event::BackendError(_) | Event::View {
-                        event: ViewEvent::Crashed, ..
-                    }),
+                    !matches!(
+                        event,
+                        Event::BackendError(_)
+                            | Event::View {
+                                event: ViewEvent::Crashed,
+                                ..
+                            }
+                    ),
                     "backend failure during view lifecycle stress"
                 );
             }
@@ -403,9 +522,14 @@ fn real_servo_loads_blocks_paints_and_manages_views() {
             session.present(views[1]).unwrap();
             for event in session.poll() {
                 assert!(
-                    !matches!(event, Event::BackendError(_) | Event::View {
-                        event: ViewEvent::Crashed, ..
-                    }),
+                    !matches!(
+                        event,
+                        Event::BackendError(_)
+                            | Event::View {
+                                event: ViewEvent::Crashed,
+                                ..
+                            }
+                    ),
                     "backend failure during resize stress"
                 );
             }

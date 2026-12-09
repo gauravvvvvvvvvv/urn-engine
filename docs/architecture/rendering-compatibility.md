@@ -1,0 +1,16 @@
+# Rendering compatibility evidence
+
+The local generic fixture isolates inline SVG, external SVG, CSS gradients used as masks, external SVG masks, SVG fragment masks, clipping, filters, fonts and Display P3. It carries no site styling. [Fixture](../../tests/fixtures/rendering/icons.html)
+
+| Right-half sample of 60 px green tile | Urn offscreen and pinned servoshell v0.8.0 | Chrome 159.0.8154.59 | Firefox Nightly 164.0a1 | Playwright WebKit 27.2 |
+| --- | --- | --- | --- | --- |
+| Gradient mask | Foreground RGB 33/170/121 | Background RGB 37/54/72 | Background RGB 37/54/72 | Background RGB 37/54/72 |
+| External SVG mask | Foreground RGB 33/170/121 | Background RGB 37/54/72 | Background RGB 37/54/72 | Background RGB 37/54/72 |
+| SVG fragment mask | Foreground RGB 33/170/121 | Background RGB 37/54/72 | Background RGB 37/54/72 | Background RGB 37/54/72 |
+| Clip-path control | Background RGB 37/54/72 | Background RGB 37/54/72 | Background RGB 37/54/72 | Background RGB 37/54/72 |
+
+Pinned servoshell and Chrome both rendered a half-width external SVG image and a half-width inline SVG rectangle. All four standalone captures agreed on the invert-filter sample at RGB 222/85/134 and the Display P3 sample at RGB 0/156/98. The general masking gap reproduces upstream. The pinned layout's stacking-context discussion marks mask image support as open. Exact attribution for MDN requires identifying the affected icon and capturing the matching page style and resource. [Servo layout style extension](https://github.com/servo/servo/blob/4e136d8ef31b7c4748fbfac606ca463f3efd7537/components/layout/style_ext.rs) · [Servo CSS property status](https://doc.servo.org/stylo/css-properties.html)
+
+The checksum-verified Windows Servo nightly from 2026-12-08 at `98196ad` produced the same three unmasked green pixels and a passing clip-path control. Its source retains the `mask-image` integration TODO. Current main's WPT selection enables clipping and clip paths under CSS Masking. WebKit here is the Windows port in Playwright 1.65.2. [Servo nightly release](https://github.com/servo/servo-nightly-builds/releases/tag/2026-12-08) · [Servo nightly source](https://github.com/servo/servo/blob/98196ad/components/layout/style_ext.rs) · [Current Servo WPT selection](https://github.com/servo/servo/blob/main/tests/wpt/include.ini) · [Firefox Nightly archives](https://archive.mozilla.org/pub/firefox/nightly/latest-mozilla-central/) · [Playwright browser documentation](https://playwright.dev/docs/browsers)
+
+MDN's Fred source uses an external SVG `mask-image` over a solid background for compatibility-table icons. Its theme picker uses an SVG mask on a pseudo-element with a `currentColor` fill. The local themed-icon sample applies that mechanism to an original half-width SVG. At (269, 484), Urn and Servo Nightly showed the unmasked light fill at RGB 242/246/251 and Firefox showed the tile background at RGB 37/54/72. This reproduces the square from that mechanism in a local fixture. The specific icon reported from the live MDN site remains unidentified. [MDN compatibility-table icon CSS](https://github.com/mdn/fred/blob/4b2939ca4e608897ad46d70bef154bfee1093991/components/compat-table/icons.css) · [MDN theme-picker CSS](https://github.com/mdn/fred/blob/4b2939ca4e608897ad46d70bef154bfee1093991/components/color-theme/element.css)

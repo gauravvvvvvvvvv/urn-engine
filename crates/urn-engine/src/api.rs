@@ -100,6 +100,16 @@ impl RequestPolicy {
         }
     }
 
+    /// Use only with the pinned Servo current-URL interception patch.
+    /// Unlike the legacy API, this receives the actual URL of every redirect hop.
+    pub fn allows_fetch_current(&self, current_url: &Url, is_redirect: bool) -> bool {
+        if is_redirect {
+            matches!(current_url.scheme(), "http" | "https") && self.allows_url(current_url)
+        } else {
+            self.allows_fetch(current_url, false)
+        }
+    }
+
     /// Servo v0.8.0 reports the original URL again for redirect hops. With
     /// host rules configured, deny those hops because their target is unknown.
     pub fn allows_fetch(&self, original_url: &Url, is_redirect: bool) -> bool {

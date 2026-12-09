@@ -68,6 +68,7 @@ struct ServoSession {
     surface: Rc<dyn RenderingContext>,
     _window: Option<Box<dyn Any>>,
     active: Option<ViewId>,
+    pending_navigation: BTreeMap<ViewId, Url>,
     next_view: u64,
     next_navigation: u64,
     events: Events,
@@ -109,6 +110,7 @@ impl ServoSession {
             surface,
             _window: window,
             active: None,
+            pending_navigation: BTreeMap::new(),
             next_view: 1,
             next_navigation: 1,
             events,
@@ -170,6 +172,7 @@ impl Session for ServoSession {
         if self.active == Some(id) {
             self.show(None)?;
         }
+        self.pending_navigation.remove(&id);
         self.views.remove(&id);
         self.events
             .borrow_mut()
@@ -187,7 +190,12 @@ impl Session for ServoSession {
             .next_navigation
             .checked_add(1)
             .ok_or(EngineError::BackendFailed("allocating a navigation ID"))?;
-        self.view(id)?.load(url.clone());
+        if self.view(id)?.url().is_some() {
+            self.pending_navigation.remove(&id);
+            self.view(id)?.load(url.clone());
+        } else {
+            self.pending_navigation.insert(id, url.clone());
+        }
         self.emit(id, ViewEvent::NavigationRequested(navigation));
         Ok(navigation)
     }
@@ -296,11 +304,42 @@ impl Session for ServoSession {
 
     fn poll(&mut self) -> Vec<Event> {
         self.servo.spin_event_loop();
+
+        let ready: Vec<ViewId> = self
+            .pending_navigation
+            .keys()
+            .copied()
+            .filter(|id| {
+                self.views
+                    .get(id)
+                    .is_some_and(|(view, _)| view.url().is_some())
+            })
+            .collect();
+
+        for id in ready {
+            if let Some(url) = self.pending_navigation.remove(&id)
+                && let Some((view, _)) = self.views.get(&id)
+            {
+                view.load(url);
+            }
+        }
         let mut events = self.events.take();
         events.retain(|event| match event {
             Event::View { id, .. } => self.views.contains_key(id),
             Event::BackendError(_) => true,
         });
+        // A software session has no host redraw callback. Servo's screenshot
+        // pipeline reads pixels after the frame requested by its readiness
+        // reply is painted. Drive that frame here, as in Servo's own tests.
+        if self._window.is_none()
+            && let Some(active) = self.active
+            && events.iter().any(|event| {
+                matches!(event, Event::View { id, event: ViewEvent::FrameReady } if *id == active)
+            })
+            && let Err(error) = self.present(active)
+        {
+            events.push(Event::BackendError(error));
+        }
         events
     }
 }
@@ -329,9 +368,9 @@ fn translate_input(input: Input) -> Result<servo::InputEvent, EngineError> {
             pressed,
         } => {
             let button = match button {
-                MouseButton::Left => servo::MouseButton::Left,
-                MouseButton::Middle => servo::MouseButton::Middle,
-                MouseButton::Right => servo::MouseButton::Right,
+                MouseButton::Left => servo::MouseButton::Primary,
+                MouseButton::Middle => servo::MouseButton::Auxiliary,
+                MouseButton::Right => servo::MouseButton::Secondary,
             };
             let action = if pressed {
                 MouseButtonAction::Down
@@ -384,7 +423,7 @@ impl EventLoopWaker for Waker {
 fn apply_resource_policy(load: servo::WebResourceLoad, policy: &RequestPolicy) {
     let request = load.request();
     let url = request.url.as_url();
-    if !policy.allows_fetch(url, request.is_redirect) {
+    if !policy.allows_fetch_current(url, request.is_redirect) {
         let response = servo::WebResourceResponse::new(url.clone());
         load.intercept(response).cancel();
     }

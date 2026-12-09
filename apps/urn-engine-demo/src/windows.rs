@@ -19,6 +19,7 @@ use winit::event::{
 };
 use winit::event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy};
 use winit::keyboard::{Key as NativeKey, KeyLocation, ModifiersState, PhysicalKey};
+use winit::platform::windows::WindowAttributesExtWindows;
 use winit::window::{CursorIcon, Window, WindowId};
 
 use crate::toolbar::{self, Toolbar};
@@ -130,17 +131,25 @@ impl Host {
         let parent = event_loop.create_window(
             Window::default_attributes()
                 .with_title("Urn Engine Demo")
+                .with_clip_children(true)
                 .with_inner_size(LogicalSize::new(1150.0, 750.0))
                 .with_min_inner_size(LogicalSize::new(640.0, 360.0)),
         )?;
         let toolbar = Toolbar::new(toolbar::hwnd(&parent)?, proxy.clone())?;
         let parent_handle = parent.window_handle()?.as_raw();
         // SAFETY: The native parent lives through creation and is dropped after the child.
-        let attributes =
-            unsafe { Window::default_attributes().with_parent_window(Some(parent_handle)) };
+        let attributes = unsafe {
+            Window::default_attributes()
+                .with_title("")
+                .with_decorations(false)
+                .with_resizable(false)
+                .with_visible(false)
+                .with_parent_window(Some(parent_handle))
+        };
         let page = Arc::new(event_loop.create_window(attributes)?);
         page.set_ime_allowed(true);
         let viewport = Self::layout(&parent, &toolbar, &page)?;
+        page.set_visible(true);
         let config = EngineConfig {
             wake: Some(Arc::new(move || {
                 let _ = proxy.send_event(HostEvent::Wake);

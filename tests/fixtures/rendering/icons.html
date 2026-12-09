@@ -1,0 +1,46 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>URN icon rendering fixture</title>
+<style>
+  html { color-scheme: dark; }
+  body { background: #182330; color: #f2f6fb; font: 16px system-ui; margin: 20px; }
+  .tests { display: grid; grid-template-columns: repeat(3, 180px); gap: 12px; }
+  article { background: #253648; padding: 12px; }
+  article p { margin: 0 0 8px; }
+  .mark { width: 60px; height: 60px; background: #21aa79; display: block; }
+  .gradient { mask-image: linear-gradient(to right, black 50%, transparent 50%); }
+  .resource { mask-image: url(half.svg); mask-size: 100% 100%; }
+  .fragment { mask-image: url(#half); }
+  .clip { clip-path: inset(0 50% 0 0); }
+  .filtered { filter: invert(1); }
+  .font { font: bold 48px system-ui; color: #21aa79; background: none; }
+  .modern { background: color(display-p3 0 0.6 0.4); }
+  .themed-icon { --shape: url(half.svg); }
+  .themed-icon::before {
+    content: "";
+    display: block;
+    width: 60px;
+    height: 60px;
+    background: currentColor;
+    mask-image: var(--shape);
+    mask-size: cover;
+  }
+</style>
+<svg width="0" height="0" aria-hidden="true">
+  <mask id="half" maskContentUnits="objectBoundingBox">
+    <rect width=".5" height="1" fill="white"/>
+  </mask>
+</svg>
+<main class="tests">
+  <article><p>Solid control</p><div class="mark"></div></article>
+  <article><p>External SVG image</p><img src="half.svg" width="60" height="60" alt=""></article>
+  <article><p>Inline SVG</p><svg width="60" height="60"><rect width="30" height="60" fill="#21aa79"/></svg></article>
+  <article><p>CSS gradient mask</p><div class="mark gradient"></div></article>
+  <article><p>External SVG mask</p><div class="mark resource"></div></article>
+  <article><p>SVG fragment mask</p><div class="mark fragment"></div></article>
+  <article><p>Clip path</p><div class="mark clip"></div></article>
+  <article><p>Filter</p><div class="mark filtered"></div></article>
+  <article><p>Font glyph</p><div class="mark font">A</div></article>
+  <article><p>Display P3 color</p><div class="mark modern"></div></article>
+  <article><p>Themed icon</p><div class="themed-icon"></div></article>
+</main>

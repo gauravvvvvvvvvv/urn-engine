@@ -1,0 +1,33 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>URN performance fixture loading</title>
+<style>
+  body { background: #e7ecf4; color: #152741; margin: 24px; font: 16px system-ui; }
+  main { display: grid; grid-template-columns: repeat(8, 1fr); gap: 8px; }
+  article { background: white; border: 1px solid #afbcd0; padding: 12px; }
+</style>
+<h1>Local rendering workload</h1>
+<main></main>
+<script>
+  const domStart = performance.now();
+  const main = document.querySelector("main");
+  const cards = document.createDocumentFragment();
+  for (let i = 0; i < 256; i++) {
+    const card = document.createElement("article");
+    card.textContent = "Fixture item " + (i + 1);
+    cards.append(card);
+  }
+  main.append(cards);
+  const domMs = performance.now() - domStart;
+  const milliseconds = value => Number.isFinite(value) ? value.toFixed(2) : "unavailable";
+  window.addEventListener("load", () => {
+    const loadMs = performance.now();
+    requestAnimationFrame(() => requestAnimationFrame(() => {
+      const navigation = performance.getEntriesByType("navigation")[0];
+      const paint = performance.getEntriesByName("first-contentful-paint", "paint")[0];
+      const responseMs = navigation?.responseStart > navigation?.requestStart
+        ? navigation.responseStart - navigation.requestStart : undefined;
+      document.title = `URN performance fixture ready [dom=${milliseconds(domMs)},load=${milliseconds(loadMs)},response=${milliseconds(responseMs)},fcp=${milliseconds(paint?.startTime)}]`;
+    }));
+  }, { once: true });
+</script>

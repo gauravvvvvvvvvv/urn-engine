@@ -1,4 +1,5 @@
 [workspace]
+exclude = ["upstream/vendor/servo-net-0.8.0"]
 members = ["crates/urn-engine", "crates/urn-engine-sandbox", "apps/urn-engine-demo", "xtask"]
 default-members = ["crates/urn-engine", "crates/urn-engine-sandbox", "xtask"]
 resolver = "3"
@@ -7,3 +8,11 @@ resolver = "3"
 version = "0.1.0-dev"
 edition = "2024"
 license = "MPL-2.0"
+
+[profile.dev-optimized]
+inherits = "dev"
+opt-level = 1
+debug = 0
+
+[patch.crates-io]
+servo-net = { path = "upstream/vendor/servo-net-0.8.0" }

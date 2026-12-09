@@ -1,6 +1,6 @@
 # Dependency audit
 
-Ran cargo-deny 0.22.3 for `x86_64-pc-windows-msvc` with the full Urn feature graph. License, source and dependency-ban checks passed. The advisory check remains open.
+Ran cargo-deny 0.22.3 for `x86_64-pc-windows-msvc` with the full Urn feature graph. The local rerun on 2026-12-09 passed the license, source and dependency-ban checks and reported the same three open advisories below.
 
 ## Compatible updates applied
 
