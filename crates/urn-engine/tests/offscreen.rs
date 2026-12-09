@@ -78,6 +78,12 @@ impl Fixture {
                 let mut headers = String::new();
                 let mut content_type = "text/html; charset=utf-8";
                 let body = match path {
+                    "/metadata-gate" => String::from(r#"<!doctype html><title>metadata pending</title><script>fetch('/metadata-missing?token=synthetic-private').then(r=>r.text()).then(()=>document.title='metadata complete')</script>"#),
+                    "/metadata-missing?token=synthetic-private" => {
+                        status = "404 Not Found";
+                        headers = String::from("X-Private: synthetic-private\r\n");
+                        String::from("synthetic-body")
+                    }
                     "/dom-outline" => String::from(r#"<!doctype html><title>DOM outline fixture</title><main><input value="synthetic-secret"><p>synthetic-secret</p></main>"#),
                     "/data-write" => {
                         headers = String::from("Set-Cookie: urn_clear=A; Path=/; Max-Age=3600\r\n");
@@ -593,6 +599,36 @@ fn real_servo_loads_blocks_paints_and_manages_views() {
         }
     });
     println!("URN_DOM_OUTLINE=PASS");
+    #[cfg(feature = "response-metadata")]
+    {
+        session.observe_responses(true).unwrap();
+        session.navigate(icon_view, &fixture.url("/metadata-gate")).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let mut missing = false;
+        let mut page = false;
+        while Instant::now() < deadline && !(missing && page) {
+            for event in session.poll() {
+                if matches!(event, Event::View { id, event: ViewEvent::TitleChanged(Some(title)) }
+                    if id == icon_view && title == "metadata complete") { page = true; }
+            }
+            let (records, dropped) = session.drain_response_metadata().unwrap();
+            assert_eq!(dropped, 0);
+            for record in records {
+                assert!(!format!("{record:?}").contains("synthetic-private"));
+                assert!(!format!("{record:?}").contains("synthetic-body"));
+                if record.status == 404 && record.origin == fixture.url("/").origin().ascii_serialization() {
+                    assert!(record.completed);
+                    assert_eq!(record.decoded_bytes, Some(14));
+                    missing = true;
+                }
+            }
+            thread::sleep(Duration::from_millis(10));
+        }
+        assert!(missing && page, "missing actual 404 completion metadata");
+        session.observe_responses(false).unwrap();
+        assert_eq!(session.drain_response_metadata().unwrap(), (Vec::new(), 0));
+        println!("URN_RESPONSE_METADATA=PASS");
+    }
 
     // Optional local stress workload. It is intentionally opt-in so the
     // basic integration check remains suitable for every development build.
