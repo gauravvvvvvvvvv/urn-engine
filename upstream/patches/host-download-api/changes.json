@@ -1,0 +1,11 @@
+{
+  "revision": "4e136d8ef31b7c4748fbfac606ca463f3efd7537",
+  "path": "components/servo/network_manager.rs",
+  "upstream_blob": "796ab8cc87577b7eee0b6a34d795daef0d37aa2d",
+  "replacements": [
+    [
+      "    /// Returns cache entries currently stored in the HTTP cache.\n",
+      "    /// URN experimental explicit attachment request. Only the trusted\n    /// browser chrome calls this after native destination approval. It\n    /// generates a new host request; it does not intercept a navigation.\n    pub fn urn_start_direct_attachment(&self, url: url::Url, limit: u64, confirmed: bool)\n        -> Result<net::urn_original_stream::OwnedDownload, &'static str>\n    {\n        // Separate volatile network state and no cookie/auth credentials.\n        net::urn_original_stream::start_direct(\n            &self.private_resource_threads.core_thread, url.into(), limit, confirmed)\n    }\n\n    /// Returns cache entries currently stored in the HTTP cache.\n"
+    ]
+  ]
+}
