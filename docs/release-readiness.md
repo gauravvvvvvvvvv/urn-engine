@@ -867,3 +867,22 @@ cargo test -p servo-net --lib urn_original_stream -- --nocapture
 Expected additional tests: exclusive_attachment_never_reaches_original_consumer, exclusive_overflow_and_receiver_death_never_fall_back, exclusive_non_attachment_and_legacy_mirror_keep_normal_delivery. These are written tests, not observed passes. Do not apply the patch over previously modified vendor files.
 
 **Release decision: NO-GO.** 667 tracked targets; zero new runtime tests passed in this batch. All prior critical gates and Windows acceptance remain outstanding. Main unchanged.
+
+
+## Native document-bound form mutation primitive — December 10, 2026
+
+Branch [engineering/document-bound-autofill](https://github.com/gauravvvvvvvvvv/urn-engine/tree/engineering/document-bound-autofill), commits 7ef8eaf874eed47ff40794fc93ee6e8a48a311bf and 2c716e6870381bcbfee763abb478cafb04384491. The source patch adds a crate-internal script-thread primitive in the pinned HTMLInputElement implementation. It accepts rooted DOM references and an expected page/action, checks fully active top-level document, exact page URL, immutable HTTPS tuple origin and no domain relaxation, exact form action, connected light-DOM ownership, distinct empty text/password fields with correct form owners and mutability, and bounded nonempty values without line breaks or NUL. It calls native SetValue, not JS evaluation or submission. No synchronous input/change dispatch is requested. The strict initial scope excludes email input and nonempty fields. It does not prevent the authorized page from reading or later transmitting its own input values.
+
+The primitive has no trusted caller yet: rooted one-shot target registration, document-bound transport and native consent/confinement integration are missing. Native setters are sequential; atomicity and reentrancy are not certified. Do not expose real vault data. The upstream blob 2f785e759798c364476030e9814097242245a6f5 and exactly one replacement anchor matched the fetched pinned source. Two Python synthetic fixture tests executed and passed; exact tested installer blob 7ac578bb64010b765467862096426111c299cfd5 matches GitHub. Two Rust policy tests were written, not executed. Actual DOM mutation, stale or replaced node, changed base/action, cross-frame, sandboxed origin, disabled/readonly and event behavior need integration tests.
+
+Separate pristine pinned Servo checkout (do not overwrite Muse's existing patches):
+```powershell
+python "<urn-engine>/upstream/patches/document-bound-autofill/apply.py" --self-test
+python "<urn-engine>/upstream/patches/document-bound-autofill/apply.py" --source "<pristine pinned Servo checkout>"
+# Only after successful preflight:
+python "<urn-engine>/upstream/patches/document-bound-autofill/apply.py" --source "<pristine pinned Servo checkout>" --apply
+Set-Location "<pristine pinned Servo checkout>"
+cargo test -p servo-script --lib urn_fill_policy_tests -- --nocapture
+cargo check -p servo-script
+```
+No observed Rust or Windows pass. **Release decision: NO-GO.** 668 tracked acceptance targets, not completed capabilities. Both main branches unchanged.
