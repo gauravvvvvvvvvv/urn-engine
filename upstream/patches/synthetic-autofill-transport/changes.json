@@ -1,0 +1,73 @@
+{
+  "revision": "4e136d8ef31b7c4748fbfac606ca463f3efd7537",
+  "files": [
+    {
+      "path": "components/script/dom/html/form_controls/htmlinputelement.rs",
+      "upstream_blob": "2f785e759798c364476030e9814097242245a6f5",
+      "replacements": [
+        [
+          "#[expect(non_snake_case)]\nimpl HTMLInputElement {\n    fn new_inherited(",
+          "// Strict initial credential-fill policy: exact HTTPS tuple origins only.\nfn urn_fill_urls_allowed(page: &servo_url::ServoUrl, action: &servo_url::ServoUrl) -> bool {\n    [page, action].iter().all(|u| {\n        u.scheme() == \"https\" && u.as_url().host().is_some()\n            && u.as_url().username().is_empty() && u.as_url().password().is_none()\n    }) && page.origin() == action.origin()\n}\n\nfn urn_fill_value_allowed(value: &str) -> bool {\n    !value.is_empty() && value.len() <= 4096\n        && !value.chars().any(|c| matches!(c, '\\0' | '\\r' | '\\n'))\n}\n\n#[cfg(test)]\nmod urn_fill_policy_tests {\n    use super::*;\n    #[test]\n    fn only_exact_https_origin() {\n        let page = servo_url::ServoUrl::parse(\"https://example.invalid/login\").unwrap();\n        for (url, expected) in [\n            (\"https://example.invalid/submit\", true),\n            (\"https://example.invalid:443/submit\", true),\n            (\"https://example.invalid:444/submit\", false),\n            (\"http://example.invalid/submit\", false),\n            (\"https://sub.example.invalid/submit\", false),\n            (\"https://user@example.invalid/submit\", false),\n            (\"data:text/plain,synthetic\", false),\n        ] {\n            assert_eq!(urn_fill_urls_allowed(&page, &servo_url::ServoUrl::parse(url).unwrap()), expected);\n        }\n    }\n    #[test]\n    fn reject_values_that_native_text_controls_would_truncate_or_strip() {\n        assert!(urn_fill_value_allowed(\"synthetic\"));\n        for value in [\"\", \"a\\nb\", \"a\\rb\", \"a\\0b\"] {\n            assert!(!urn_fill_value_allowed(value));\n        }\n        assert!(!urn_fill_value_allowed(&\"a\".repeat(4097)));\n    }\n}\n\n#[expect(non_snake_case)]\nimpl HTMLInputElement {\n    /// Final script-thread check and typed mutation for an already authorized\n    /// pair of rooted DOM objects. Not exposed to WebIDL or renderer requests.\n    /// The caller must resolve the exact one-shot host grant and its rooted\n    /// document/form/input identities, on this script thread, before calling.\n    /// Do not call with real vault data until the trusted transport exists.\n    #[allow(dead_code)]\n    pub(crate) fn urn_fill_document_pair(\n        cx: &mut JSContext,\n        document: &Document,\n        form: &HTMLFormElement,\n        username: &Self,\n        password: &Self,\n        expected_page: &servo_url::ServoUrl,\n        expected_action: &servo_url::ServoUrl,\n        username_value: &str,\n        password_value: &str,\n    ) -> Result<(), &'static str> {\n        use crate::dom::bindings::codegen::Bindings::HTMLFormElementBinding::HTMLFormElementMethods;\n\n        if !document.is_fully_active() || !document.window().is_top_level()\n            || document.url() != *expected_page\n            || document.origin().has_domain()\n            || document.origin().immutable() != &expected_page.origin()\n            || !urn_fill_urls_allowed(expected_page, expected_action)\n        {\n            return Err(\"document changed or not authorized\");\n        }\n        let action = servo_url::ServoUrl::parse(&String::from(form.Action()))\n            .map_err(|_| \"invalid form action\")?;\n        if action != *expected_action {\n            return Err(\"form action changed\");\n        }\n        let form_node = form.upcast::<Node>();\n        if !form_node.is_connected() || !ptr::eq(&*form_node.owner_doc(), document)\n            || form_node.containing_shadow_root().is_some()\n            || ptr::eq(username, password)\n        {\n            return Err(\"form or fields changed\");\n        }\n        for (input, expected_type) in [(username, \"text\"), (password, \"password\")] {\n            let node = input.upcast::<Node>();\n            if !node.is_connected() || !ptr::eq(&*node.owner_doc(), document)\n                || node.containing_shadow_root().is_some()\n                || input.form_owner().as_deref().is_none_or(|owner| !ptr::eq(owner, form))\n                || !input.is_mutable()\n                || input.input_type().as_str() != expected_type\n                || input.value_mode() != ValueMode::Value\n                || !input.Value().is_empty()\n            {\n                return Err(\"field changed or not eligible\");\n            }\n        }\n        if !urn_fill_value_allowed(username_value) || !urn_fill_value_allowed(password_value) {\n            return Err(\"invalid credential value\");\n        }\n        // Both types are constrained to Value mode. SetValue uses the native\n        // text control setter, not JS property lookup or synchronous input/\n        // change dispatch. No submission, focus change or synthetic event.\n        // Review native setter reentrancy before enabling live host delivery.\n        username.SetValue(cx, DOMString::from(username_value))\n            .map_err(|_| \"username mutation failed\")?;\n        password.SetValue(cx, DOMString::from(password_value))\n            .map_err(|_| \"password mutation failed\")?;\n        Ok(())\n    }\n\n    fn new_inherited("
+        ]
+      ]
+    },
+    {
+      "path": "components/shared/embedder/embedder_controls.rs",
+      "upstream_blob": "229cb9bb3372052e5ecc26fc01245fb425c4c426",
+      "replacements": [
+        [
+          "        const Selection = 1 << 4;",
+          "        const Selection = 1 << 4;\n        /// URN synthetic fixture only. Never authorizes real credentials.\n        const UrnSyntheticFill = 1 << 5;"
+        ],
+        [
+          "    ContextMenu(Option<ContextMenuAction>),\n}",
+          "    ContextMenu(Option<ContextMenuAction>),\n    /// One-shot reply to a rooted native context-menu fixture grant.\n    /// Contains no credential data; only the fixed synthetic pair is permitted.\n    UrnSyntheticFill,\n}"
+        ]
+      ]
+    },
+    {
+      "path": "components/script/dom/document/document_embedder_controls.rs",
+      "upstream_blob": "1520720231a4d362dce6a215837e170db1a02608",
+      "replacements": [
+        [
+          "use script_bindings::codegen::GenericBindings::HTMLImageElementBinding::HTMLImageElementMethods;",
+          "use script_bindings::codegen::GenericBindings::HTMLImageElementBinding::HTMLImageElementMethods;\nuse script_bindings::codegen::GenericBindings::HTMLFormElementBinding::HTMLFormElementMethods;\nuse script_bindings::codegen::GenericBindings::HTMLInputElementBinding::HTMLInputElementMethods;"
+        ],
+        [
+          "    Element, HTMLAnchorElement, HTMLElement, HTMLImageElement, HTMLInputElement, HTMLSelectElement,\n    Window,",
+          "    Document, Element, HTMLAnchorElement, HTMLElement, HTMLFormElement, HTMLImageElement,\n    HTMLInputElement, HTMLSelectElement, Window,"
+        ],
+        [
+          "            (_, _) => unreachable!(\n                \"The response to a form control should always match it's originating type.\"\n            ),",
+          "            (\n                ControlElement::ContextMenu(context_menu_nodes),\n                EmbedderControlResponse::UrnSyntheticFill,\n            ) => {\n                context_menu_nodes.urn_fill_synthetic(cx);\n            },\n            // A fixture reply cannot be interpreted as a different control.\n            (_, EmbedderControlResponse::UrnSyntheticFill) => {},\n            (_, _) => unreachable!(\n                \"The response to a form control should always match it's originating type.\"\n            ),"
+        ],
+        [
+          "        self.show_embedder_control(\n            cx,\n            ControlElement::ContextMenu(ContextMenuNodes {",
+          "        let urn_fields = urn_synthetic_fields(cx, &document, &hit_test_result.node);\n        if urn_fields.is_some() {\n            info.flags.insert(ContextMenuElementInformationFlags::UrnSyntheticFill);\n        }\n        self.show_embedder_control(\n            cx,\n            ControlElement::ContextMenu(ContextMenuNodes {"
+        ],
+        [
+          "                image_element: image_element.map(|element| element.as_traced()),\n            }),",
+          "                image_element: image_element.map(|element| element.as_traced()),\n                urn_fill: urn_fields.as_ref().map(|(form, username, password)| UrnFillNodes {\n                    document: document.as_traced(),\n                    form: form.as_traced(),\n                    username: username.as_traced(),\n                    password: password.as_traced(),\n                    issued: std::time::Instant::now(),\n                }),\n            }),"
+        ],
+        [
+          "pub(crate) struct ContextMenuNodes {\n    /// The node that this menu was triggered on.",
+          "pub(crate) struct ContextMenuNodes {\n    urn_fill: Option<UrnFillNodes>,\n    /// The node that this menu was triggered on."
+        ],
+        [
+          "impl ContextMenuNodes {\n    fn handle_context_menu_action",
+          "// This experiment is deliberately constrained to an intercepted test origin.\n// The host must supply the fixture response; no real vault secret crosses IPC.\nconst URN_FILL_PAGE: &str = \"https://urn-fill.invalid/login\";\nconst URN_FILL_ACTION: &str = \"https://urn-fill.invalid/submit\";\n\n#[derive(JSTraceable, MallocSizeOf)]\n#[cfg_attr(crown, crown::unrooted_must_root_lint::must_root)]\nstruct UrnFillNodes {\n    document: Dom<Document>,\n    form: Dom<HTMLFormElement>,\n    username: Dom<HTMLInputElement>,\n    password: Dom<HTMLInputElement>,\n    #[no_trace]\n    #[ignore_malloc_size_of = \"inline monotonic timestamp\"]\n    issued: std::time::Instant,\n}\n\nfn urn_synthetic_fields(\n    cx: &mut JSContext,\n    document: &Document,\n    hit: &Node,\n) -> Option<(DomRoot<HTMLFormElement>, DomRoot<HTMLInputElement>, DomRoot<HTMLInputElement>)> {\n    if !document.is_fully_active() || !document.window().is_top_level()\n        || document.url().as_url().as_str() != URN_FILL_PAGE\n        || document.origin().has_domain()\n        || document.origin().immutable() != &document.url().origin()\n    {\n        return None;\n    }\n    let clicked = hit.inclusive_ancestors(ShadowIncluding::Yes)\n        .find_map(|node| node.downcast::<HTMLInputElement>().map(DomRoot::from_ref))?;\n    if String::from(clicked.Type()) != \"password\" {\n        return None;\n    }\n    let form = clicked.GetForm()?;\n    if String::from(form.Action()) != URN_FILL_ACTION {\n        return None;\n    }\n    let form_node = form.upcast::<Node>();\n    if !form_node.is_connected() || !std::ptr::eq(&*form_node.owner_doc(), document)\n        || form_node.containing_shadow_root().is_some()\n    {\n        return None;\n    }\n    let count = form.Length(cx);\n    if count > 64 { return None; }\n    let mut username = None;\n    let mut password = None;\n    for index in 0..count {\n        let element = form.IndexedGetter(cx, index)?;\n        let Some(input) = element.downcast::<HTMLInputElement>() else { continue; };\n        let ty = String::from(input.Type());\n        let slot = match ty.as_str() {\n            \"text\" => &mut username,\n            \"password\" => &mut password,\n            _ => continue,\n        };\n        let node = input.upcast::<Node>();\n        if slot.is_some() || !node.is_connected()\n            || !std::ptr::eq(&*node.owner_doc(), document)\n            || node.containing_shadow_root().is_some()\n            || !input.is_mutable() || !input.Value().is_empty()\n        {\n            return None;\n        }\n        *slot = Some(DomRoot::from_ref(input));\n    }\n    let password = password?;\n    if !std::ptr::eq(&*password, &*clicked) { return None; }\n    Some((form, username?, password))\n}\n\nimpl ContextMenuNodes {\n    fn urn_fill_synthetic(&self, cx: &mut JSContext) {\n        let Some(grant) = &self.urn_fill else { return; };\n        if grant.issued.elapsed() >= std::time::Duration::from_secs(15) {\n            return;\n        }\n        // Rediscover the unique current pair and compare rooted identities,\n        // rather than accepting a selector or trusting the earlier DOM.\n        let Some((form, username, password)) =\n            urn_synthetic_fields(cx, &grant.document, &self.node)\n        else { return; };\n        if !std::ptr::eq(&*form, &*grant.form)\n            || !std::ptr::eq(&*username, &*grant.username)\n            || !std::ptr::eq(&*password, &*grant.password)\n        {\n            return;\n        }\n        let page = ServoUrl::parse(URN_FILL_PAGE).expect(\"fixed fixture URL\");\n        let action = ServoUrl::parse(URN_FILL_ACTION).expect(\"fixed fixture URL\");\n        // The visible control was removed before dispatch. No replay, no\n        // arbitrary values, no form submission or JS evaluation.\n        let _ = HTMLInputElement::urn_fill_document_pair(\n            cx, &grant.document, &form, &username, &password,\n            &page, &action, \"urn-synthetic-user\", \"urn-synthetic-password\",\n        );\n    }\n\n    fn handle_context_menu_action"
+        ]
+      ]
+    },
+    {
+      "path": "components/servo/webview_delegate.rs",
+      "upstream_blob": "36fdea493133b9ae2e194609468fc7998e146c30",
+      "replacements": [
+        [
+          "    /// Tell Servo that the context menu was dismissed with no selection.\n    pub fn dismiss(mut self) {",
+          "    /// Experimental fixture-only host reply. Consumes the exact native\n    /// menu object. The renderer rechecks its rooted one-shot grant.\n    /// The return value means queued, never that mutation succeeded.\n    pub fn urn_confirm_synthetic_fill(mut self, webview: &WebView, confirmed: bool) -> bool {\n        if !confirmed || webview.id() != self.id.webview_id\n            || !webview.url().is_some_and(|url| url.as_str() == \"https://urn-fill.invalid/login\")\n            || !self.element_info.flags.contains(\n                embedder_traits::ContextMenuElementInformationFlags::UrnSyntheticFill)\n        {\n            return false;\n        }\n        self.constellation_proxy.send(EmbedderToConstellationMessage::EmbedderControlResponse(\n            self.id, EmbedderControlResponse::UrnSyntheticFill,\n        ));\n        self.response_sent = true;\n        true\n    }\n\n    /// Tell Servo that the context menu was dismissed with no selection.\n    pub fn dismiss(mut self) {"
+        ]
+      ]
+    }
+  ]
+}
