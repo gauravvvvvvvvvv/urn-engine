@@ -9,9 +9,10 @@ use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
     EnableWindow, GetFocus, GetKeyState, SetFocus, VK_CONTROL, VK_SHIFT, VK_MENU,
     VK_RETURN, VK_TAB, VK_F5, VK_LEFT, VK_RIGHT,
 };
+use windows_sys::Win32::UI::Controls::EM_SETSEL;
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CB_ADDSTRING, CB_DELETESTRING, CB_GETCURSEL, CB_INSERTSTRING, CB_SETCURSEL, CBN_SELCHANGE, CBS_DROPDOWNLIST, EM_SETSEL, GetDlgCtrlID,
+    CB_ADDSTRING, CB_DELETESTRING, CB_GETCURSEL, CB_INSERTSTRING, CB_SETCURSEL, CBN_SELCHANGE, CBS_DROPDOWNLIST, GetDlgCtrlID,
     CreateWindowExW, ES_AUTOHSCROLL, GetWindowTextW, SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW,
     SetWindowPos, SetWindowTextW, WM_COMMAND, WM_KEYDOWN, WM_SYSKEYDOWN, WS_CHILD, WS_EX_CLIENTEDGE, WS_TABSTOP,
     WS_VISIBLE,
