@@ -6,6 +6,10 @@
 use std::fmt;
 
 mod api;
+#[cfg(feature = "local-debugger")]
+mod debugger;
+#[cfg(feature = "local-debugger")]
+pub use debugger::DebugAction;
 pub use api::*;
 #[cfg(any(test, all(windows, feature = "servo-backend")))]
 mod dom_outline;
