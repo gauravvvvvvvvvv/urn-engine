@@ -1,0 +1,41 @@
+{
+  "revision": "4e136d8ef31b7c4748fbfac606ca463f3efd7537",
+  "files": [
+    {
+      "path": "components/layout/style_ext.rs",
+      "upstream_blob": "c95b023f459eb91f117eea20a3378084ba26a235",
+      "replacements": [
+        [
+          "            self.get_svg().clip_path != ClipPath::None ||\n            self.get_box()",
+          "            self.get_svg().clip_path != ClipPath::None ||\n            self.get_svg().mask_image.0.iter().any(|image| !matches!(image, ComputedImageLayer::None)) ||\n            self.get_box()"
+        ],
+        [
+          "        if self.get_svg().clip_path != ClipPath::None {\n            return true;\n        }",
+          "        if self.get_svg().clip_path != ClipPath::None ||\n            self.get_svg().mask_image.0.iter().any(|image| !matches!(image, ComputedImageLayer::None))\n        {\n            return true;\n        }"
+        ]
+      ]
+    },
+    {
+      "path": "components/layout/display_list/mod.rs",
+      "upstream_blob": "b95c6a378bce2a10564fd59cf77e0943aeb3be8b",
+      "replacements": [
+        [
+          "    fn push_webrender_stacking_context_if_necessary(\n",
+          "    // Initial compositor slice: a single embedded PNG alpha layer,\n    // border-box sized at 100% 100%, positioned at 0 0, no repetition.\n    // Network and vector sources intentionally remain unsupported here:\n    // the existing background image fetch path is not a CSS mask CORS gate.\n    fn urn_raster_mask(&self, context: &StackingContext) -> Option<Option<wr::ImageMask>> {\n        use style::values::computed::image::Image;\n        use style_traits::ToCss;\n        use net_traits::image_cache::Image as CachedImage;\n\n        let fragment = context.fragment()?;\n        let style = fragment.style();\n        if fragment.base.flags.contains(FragmentFlags::IS_ROOT_ELEMENT)\n            || context.reference_frame_info.is_some()\n        {\n            return None;\n        }\n        let svg = style.get_svg();\n        let [Image::Url(source)] = svg.mask_image.0.as_slice() else {\n            return None;\n        };\n        // Match computed serialization conservatively until the full\n        // positioning/repeat implementation can share background geometry.\n        if svg.mask_mode.to_css_string() != \"alpha\"\n            || !matches!(svg.mask_repeat.to_css_string().as_str(), \"no-repeat\" | \"no-repeat no-repeat\")\n            || svg.mask_origin.to_css_string() != \"border-box\"\n            || svg.mask_clip.to_css_string() != \"border-box\"\n            || svg.mask_size.to_css_string() != \"100% 100%\"\n            || svg.mask_position_x.to_css_string() != \"0%\"\n            || svg.mask_position_y.to_css_string() != \"0%\"\n        {\n            return None;\n        }\n        let source_url = source.url()?;\n        if !source_url.as_str().starts_with(\"data:image/png;base64,\")\n            || source_url.fragment().is_some()\n            || source_url.as_str().len() > 1024 * 1024\n        {\n            return None;\n        }\n        let rect = fragment.border_rect()\n            .translate(context.containing_block_origin.to_vector()).to_webrender();\n        if rect.is_empty() {\n            return Some(None);\n        }\n        let node = fragment.base.tag.map(|tag| tag.node);\n        let Ok(ResolvedImage::Image { image: CachedImage::Raster(image), .. }) =\n            self.image_resolver.resolve_image(node, &svg.mask_image.0[0])\n        else {\n            // A supported but pending/failed mask is transparent, not unmasked.\n            return Some(None);\n        };\n        Some(image.id.map(|image| wr::ImageMask { image, rect }))\n    }\n\n    fn push_webrender_stacking_context_if_necessary(\n"
+        ],
+        [
+          "        let mut is_blend_container = stacking_context.children.iter().any(|child| {",
+          "        let mask = self.urn_raster_mask(stacking_context);\n        let mut is_blend_container = stacking_context.children.iter().any(|child| {"
+        ],
+        [
+          "                if !is_blend_container &&\n                    effects.filter.0.is_empty()",
+          "                if mask.is_none() && !is_blend_container &&\n                    effects.filter.0.is_empty()"
+        ],
+        [
+          "        let spatial_id = self.spatial_id(stacking_context.scroll_tree_node_id);\n\n        self.wr().push_stacking_context(\n            spatial_id,\n            PrimitiveFlags::default(),\n            clip_chain_id,\n            TransformStyle::Flat,\n            mix_blend_mode,",
+          "        let spatial_id = self.spatial_id(stacking_context.scroll_tree_node_id);\n        let clip_chain_id = match mask {\n            Some(Some(image_mask)) => {\n                stacking_context_flags.insert(StackingContextFlags::FORCED_ISOLATION);\n                let clip = self.wr().define_clip_image_mask(\n                    spatial_id, image_mask, &[], wr::FillRule::Nonzero,\n                );\n                Some(self.wr().define_clip_chain(clip_chain_id, [clip]))\n            },\n            Some(None) => {\n                stacking_context_flags.insert(StackingContextFlags::FORCED_ISOLATION);\n                filters.push(wr::FilterOp::Opacity(0.0.into(), 0.0));\n                clip_chain_id\n            },\n            None => clip_chain_id,\n        };\n\n        self.wr().push_stacking_context(\n            spatial_id,\n            PrimitiveFlags::default(),\n            clip_chain_id,\n            TransformStyle::Flat,\n            mix_blend_mode,"
+        ]
+      ]
+    }
+  ]
+}
