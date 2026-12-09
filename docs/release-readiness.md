@@ -1031,3 +1031,27 @@ cargo run -p urn-browser --features local-debugger -- "http://127.0.0.1:<fixture
 ```
 
 Reconcile local overrides with previous patches first; no blind replacement of modified vendor source. Serve distinct scripts from controlled fixture pages in two tabs; inspect each separately, reload same URL, navigate before a reply, restore history, close target, switch tabs during inspection, and reject consent. Verify only bound document sources are visible and cancelled/stale results are absent; verify no listening debugger port. Try worker scripts and a URL with query/fragment and check omission/redaction. Confirm persistent/multiprocess combinations refuse startup. Full normal-browser debugger remains **PARTIAL**: Servo interrupt/resume operate at script-event-loop scope; document-scoped breakpoints, stepping, pause/resume and trusted renderer boundary require further real implementation and testing. Do not promote to release-ready. **NO-GO.** 677 tracked targets; 3 additional installer tests passed; zero additional Rust/Windows executions. No main changes.
+
+
+## Batch 99 — typed raster mask geometry
+
+Branch [engineering/mask-position-size](https://github.com/gauravvvvvvvvvv/urn-engine/tree/engineering/mask-position-size), tip 5dd09629a58289253bea515dc9b7b2156fa0c0aa. Source patch 83447cd45b197ccf5400c098d7ffa4687893a6f7 extends the isolated WebRender alpha mask slice. It resolves computed CSS BackgroundSize (explicit size, auto dimensions, contain, cover) against the mask positioning area and decoded intrinsic raster dimensions. Typed LengthPercentage positions use remaining space after sizing. Border/padding/content positioning and painting areas are separate. The full texture rectangle is retained even if it extends beyond the painting area; the WebRender clip chain adds an independent rectangular area clip. Empty/nonintersecting or failed supported masks remain transparent. Embedded PNG, JPEG and WebP data URLs are eligible for raster decode; external URLs, SVG, gradients, luminance, repeat and multi-layer operators remain unsupported. A union of repeated mask tiles cannot be implemented by intersecting ordinary WebRender clip nodes. External mask fetches require a real mask-specific CORS/taint policy; do not reuse a permissive background-image request as a security shortcut. Border radii and reference-frame transforms remain unresolved.
+
+Evidence: 7 unique replacement anchors and both pinned upstream blob identities checked. Three Python installer self-tests actually rerun and passed (exact Git blob 42bb6bc0574409b3f3ac3d75b995cf10e5246786). Both fixture pages now embed an independently decoded deterministic three-band PNG; fetched exact PNG bytes were decoded locally and 14 expected geometry/alpha sample coordinates were independently checked against the fixture geometry, not browser output. Two Rust geometry tests plus actual offscreen pixel gate were written, not compiled or executed. No JPEG/WebP runtime claim. Existing old group pixel gate is preserved. 
+
+```powershell
+python "<urn-engine>/upstream/patches/webrender-alpha-mask/apply.py" --self-test
+python "<urn-engine>/upstream/patches/webrender-alpha-mask/apply.py" --source "<pristine pinned Servo checkout>"
+python "<urn-engine>/upstream/patches/webrender-alpha-mask/apply.py" --source "<pristine pinned Servo checkout>" --apply
+Set-Location "<pristine pinned Servo checkout>"
+cargo check -p servo-layout
+cargo test -p servo-layout --lib urn_mask_geometry_tests -- --nocapture
+Set-Location "<urn-engine>"
+$env:URN_ALPHA_MASK_TEST="1"
+$env:URN_MASK_GEOMETRY_TEST="1"
+cargo test -p urn-engine --features servo-backend --test offscreen -- --nocapture
+Remove-Item Env:URN_ALPHA_MASK_TEST
+Remove-Item Env:URN_MASK_GEOMETRY_TEST
+```
+
+Reconcile the patched layout crate and its dependencies into the resolved engine graph before running the native test. Expected URN_WEBRENDER_ALPHA_MASK_GROUP=PASS and URN_WEBRENDER_MASK_GEOMETRY=PASS are not observed evidence. Verify software and GPU independently, including pending decode invalidation. Full execution-control debugger remains blocked: pinned script thread's nested debugger pause loop blocks waiting on debugger IPC and unscoped Interrupt/Resume affect the event loop; document-bound read-only transport must not dispatch these controls until script-side realm ownership and bounded disconnect recovery exist. Automatic attachment takeover, vault delivery, repeat/external masks, OS-enforced isolation, production painter host integration, actual matched WPT execution, distribution and consolidation remain open. Cargo/rustc and DNS for direct clone unavailable in this environment. **NO-GO.** 678 tracked targets; zero new Rust or Windows test executions. No main changes.
