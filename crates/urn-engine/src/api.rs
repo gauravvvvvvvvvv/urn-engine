@@ -265,6 +265,13 @@ pub enum Event {
     BackendError(EngineError),
 }
 
+/// A host-owned window provider. The engine retains it until its auxiliary
+/// rendering context and view have been destroyed.
+#[cfg(all(windows, feature = "servo-backend"))]
+pub trait NativeSurfaceOwner: raw_window_handle::HasWindowHandle + raw_window_handle::HasDisplayHandle {}
+#[cfg(all(windows, feature = "servo-backend"))]
+impl<T: raw_window_handle::HasWindowHandle + raw_window_handle::HasDisplayHandle> NativeSurfaceOwner for T {}
+
 /// A single host-thread session. Command results acknowledge submission.
 /// Load, frame and screenshot events arrive after the host calls [Session::poll].
 /// The host owns the native window and drives event processing and presentation.
@@ -272,6 +279,20 @@ pub trait Session {
     fn capabilities(&self) -> Capabilities;
     fn create_view(&mut self, viewport: Viewport) -> Result<ViewId, EngineError>;
     fn destroy_view(&mut self, id: ViewId) -> Result<(), EngineError>;
+    /// Create a hidden auxiliary view with an independent software surface.
+    /// Does not change the primary view. Intended for verification.
+    fn create_offscreen_auxiliary(&mut self, _viewport: Viewport) -> Result<ViewId, EngineError> {
+        Err(EngineError::Unsupported)
+    }
+    /// Create a hidden auxiliary view on an independently owned native child window.
+    #[cfg(all(windows, feature = "servo-backend"))]
+    fn create_native_auxiliary(&mut self, _window: Box<dyn NativeSurfaceOwner>, _viewport: Viewport) -> Result<ViewId, EngineError> {
+        Err(EngineError::Unsupported)
+    }
+    /// Show or hide an auxiliary view without changing the primary view.
+    fn show_auxiliary(&mut self, _id: ViewId, _visible: bool) -> Result<(), EngineError> {
+        Err(EngineError::Unsupported)
+    }
     fn navigate(&mut self, id: ViewId, url: &Url) -> Result<NavigationId, EngineError>;
     fn reload(&mut self, id: ViewId) -> Result<(), EngineError>;
     fn stop(&mut self, id: ViewId) -> Result<(), EngineError>;
