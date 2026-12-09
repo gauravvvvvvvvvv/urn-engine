@@ -393,6 +393,21 @@ impl Session for ServoSession {
         Ok(())
     }
 
+    fn request_dom_outline(&mut self, id: ViewId, request: u64) -> Result<(), EngineError> {
+        if request == 0 { return Err(EngineError::InvalidInput); }
+        let view = self.visible(id)?;
+        let events = self.events.clone();
+        view.evaluate_javascript(crate::dom_outline::OUTLINE_SCRIPT, move |value| {
+            let result = match value {
+                Ok(servo::JSValue::String(outline)) => crate::dom_outline::validate_outline(&outline)
+                    .ok_or(EngineError::BackendFailed("invalid DOM outline")),
+                _ => Err(EngineError::BackendFailed("DOM outline evaluation")),
+            };
+            events.borrow_mut().push(Event::View { id, event: ViewEvent::DomOutline { request, result } });
+        });
+        Ok(())
+    }
+
     fn observe_requests(&mut self, enabled: bool) -> Result<(), EngineError> {
         self.observe_requests.set(enabled);
         if !enabled {
