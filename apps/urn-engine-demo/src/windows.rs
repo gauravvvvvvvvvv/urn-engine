@@ -8,8 +8,8 @@ use keyboard_types::{
 };
 use raw_window_handle::HasWindowHandle;
 use urn_engine::{
-    EngineConfig, EngineError, Event, Input, KeyboardEvent, MouseButton, NavigationState, Point,
-    Session, Url, ViewEvent, ViewId, Viewport, start_windowed,
+    Cursor, EngineConfig, EngineError, Event, Input, KeyboardEvent, MouseButton, NavigationState,
+    Point, Session, Url, ViewEvent, ViewId, Viewport, start_windowed,
 };
 use windows_sys::Win32::UI::Input::KeyboardAndMouse::SetFocus;
 use winit::application::ApplicationHandler;
@@ -19,7 +19,7 @@ use winit::event::{
 };
 use winit::event_loop::{ActiveEventLoop, EventLoop, EventLoopProxy};
 use winit::keyboard::{Key as NativeKey, KeyLocation, ModifiersState, PhysicalKey};
-use winit::window::{Window, WindowId};
+use winit::window::{CursorIcon, Window, WindowId};
 
 use crate::toolbar::{self, Toolbar};
 
@@ -102,6 +102,7 @@ struct Tab {
     id: ViewId,
     url: Option<Url>,
     title: Option<String>,
+    cursor: Cursor,
 }
 
 struct Host {
@@ -217,6 +218,7 @@ impl Host {
             id,
             title: None,
             url: None,
+            cursor: Cursor::default(),
         });
         self.toolbar.add_view(id.get());
         self.switch_to(self.views.len() - 1)?;
@@ -243,6 +245,7 @@ impl Host {
         let tab = &self.views[index];
         let id = tab.id;
         self.engine.show(Some(id))?;
+        set_cursor(&self.page, tab.cursor);
         self.toolbar.select_view(index);
         self.toolbar
             .set_address(tab.url.as_ref().map_or("about:blank", Url::as_str));
@@ -337,6 +340,14 @@ impl Host {
                             }
                             if let Some(tab) = self.views.iter_mut().find(|tab| tab.id == id) {
                                 tab.url = Some(url);
+                            }
+                        }
+                        ViewEvent::CursorChanged(cursor) => {
+                            if let Some(tab) = self.views.iter_mut().find(|tab| tab.id == id) {
+                                tab.cursor = cursor;
+                            }
+                            if active {
+                                set_cursor(&self.page, cursor);
                             }
                         }
                         ViewEvent::FrameReady if active && !self.occluded && !self.minimized => {
@@ -448,6 +459,23 @@ impl Host {
                         (CompositionState::Update, text)
                     }
                     Ime::Commit(text) => {
+                        // Some IMEs commit without a preceding preedit.
+                        if !self.composing {
+                            self.engine.input(
+                                id,
+                                Input::Composition(CompositionEvent {
+                                    state: CompositionState::Start,
+                                    data: String::new(),
+                                }),
+                            )?;
+                        }
+                        self.engine.input(
+                            id,
+                            Input::Composition(CompositionEvent {
+                                state: CompositionState::Update,
+                                data: text.clone(),
+                            }),
+                        )?;
                         self.composing = false;
                         (CompositionState::End, text)
                     }
@@ -463,6 +491,53 @@ impl Host {
         };
         self.engine.input(id, input)
     }
+}
+
+// Cursor vocabulary matches Servo's reference host at the pinned revision.
+fn set_cursor(window: &Window, cursor: Cursor) {
+    let icon = match cursor {
+        Cursor::Default => CursorIcon::Default,
+        Cursor::Pointer => CursorIcon::Pointer,
+        Cursor::ContextMenu => CursorIcon::ContextMenu,
+        Cursor::Help => CursorIcon::Help,
+        Cursor::Progress => CursorIcon::Progress,
+        Cursor::Wait => CursorIcon::Wait,
+        Cursor::Cell => CursorIcon::Cell,
+        Cursor::Crosshair => CursorIcon::Crosshair,
+        Cursor::Text => CursorIcon::Text,
+        Cursor::VerticalText => CursorIcon::VerticalText,
+        Cursor::Alias => CursorIcon::Alias,
+        Cursor::Copy => CursorIcon::Copy,
+        Cursor::Move => CursorIcon::Move,
+        Cursor::NoDrop => CursorIcon::NoDrop,
+        Cursor::NotAllowed => CursorIcon::NotAllowed,
+        Cursor::Grab => CursorIcon::Grab,
+        Cursor::Grabbing => CursorIcon::Grabbing,
+        Cursor::EResize => CursorIcon::EResize,
+        Cursor::NResize => CursorIcon::NResize,
+        Cursor::NeResize => CursorIcon::NeResize,
+        Cursor::NwResize => CursorIcon::NwResize,
+        Cursor::SResize => CursorIcon::SResize,
+        Cursor::SeResize => CursorIcon::SeResize,
+        Cursor::SwResize => CursorIcon::SwResize,
+        Cursor::WResize => CursorIcon::WResize,
+        Cursor::EwResize => CursorIcon::EwResize,
+        Cursor::NsResize => CursorIcon::NsResize,
+        Cursor::NeswResize => CursorIcon::NeswResize,
+        Cursor::NwseResize => CursorIcon::NwseResize,
+        Cursor::ColResize => CursorIcon::ColResize,
+        Cursor::RowResize => CursorIcon::RowResize,
+        Cursor::AllScroll => CursorIcon::AllScroll,
+        Cursor::ZoomIn => CursorIcon::ZoomIn,
+        Cursor::ZoomOut => CursorIcon::ZoomOut,
+        Cursor::None => {
+            window.set_cursor_visible(false);
+            return;
+        }
+        _ => CursorIcon::Default,
+    };
+    window.set_cursor(icon);
+    window.set_cursor_visible(true);
 }
 
 fn keyboard(
