@@ -26,7 +26,10 @@ mod windows {
     use std::io::{BufRead, BufReader, Write};
     use std::net::TcpListener;
     use std::process::Command;
-    use std::sync::{Arc, atomic::{AtomicBool, Ordering}};
+    use std::sync::{
+        Arc,
+        atomic::{AtomicBool, Ordering},
+    };
     use std::thread;
     use std::time::{Duration, Instant};
     use urn_engine::{EngineConfig, Event, Session, Url, ViewEvent, Viewport, start_offscreen};
@@ -43,7 +46,8 @@ mod windows {
         );
         let output = Command::new("powershell.exe")
             .args(["-NoProfile", "-NonInteractive", "-Command", &script])
-            .output().expect("query Windows child processes");
+            .output()
+            .expect("query Windows child processes");
         assert!(output.status.success(), "child process inventory failed");
         String::from_utf8_lossy(&output.stdout)
             .lines()
@@ -62,8 +66,12 @@ mod windows {
                 match listener.accept() {
                     Ok((mut stream, _)) => {
                         stream.set_nonblocking(false).unwrap();
-                        stream.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
-                        stream.set_write_timeout(Some(Duration::from_secs(2))).unwrap();
+                        stream
+                            .set_read_timeout(Some(Duration::from_secs(2)))
+                            .unwrap();
+                        stream
+                            .set_write_timeout(Some(Duration::from_secs(2)))
+                            .unwrap();
                         let mut reader = BufReader::new(&stream);
                         let mut line = String::new();
                         loop {
@@ -75,7 +83,12 @@ mod windows {
                             }
                         }
                         let body = r#"<!doctype html><title>pending</title><style>html,body{margin:0;background:rgb(33,170,121);}</style><script>document.title = 'multiprocess-js-' + (6*7);</script>"#;
-                        let _ = write!(stream, "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}", body.len(), body);
+                        let _ = write!(
+                            stream,
+                            "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nContent-Length: {}\r\nConnection: close\r\n\r\n{}",
+                            body.len(),
+                            body
+                        );
                         let _ = stream.flush();
                         let _ = stream.shutdown(std::net::Shutdown::Write);
                     }
@@ -87,12 +100,19 @@ mod windows {
             }
         });
 
-        assert!(content_children().is_empty(), "inventory must not count its own helper");
+        assert!(
+            content_children().is_empty(),
+            "inventory must not count its own helper"
+        );
         let viewport = Viewport::new(320, 240, 1.0).unwrap();
-        let mut session = start_offscreen(EngineConfig {
-            experimental_multiprocess: true,
-            ..Default::default()
-        }, viewport).unwrap();
+        let mut session = start_offscreen(
+            EngineConfig {
+                experimental_multiprocess: true,
+                ..Default::default()
+            },
+            viewport,
+        )
+        .unwrap();
         assert!(session.capabilities().renderer_out_of_process);
         assert!(!session.capabilities().renderer_isolated);
         let id = session.create_view(viewport).unwrap();
@@ -105,18 +125,35 @@ mod windows {
             for event in session.poll() {
                 match event {
                     Event::BackendError(error) => panic!("backend error: {error}"),
-                    Event::View { event: ViewEvent::Crashed, .. } => panic!("content process crashed"),
-                    Event::View { id: owner, event: ViewEvent::TitleChanged(Some(title)) }
-                        if owner == id && title == "multiprocess-js-42" => script_ready = true,
+                    Event::View {
+                        event: ViewEvent::Crashed,
+                        ..
+                    } => panic!("content process crashed"),
+                    Event::View {
+                        id: owner,
+                        event: ViewEvent::TitleChanged(Some(title)),
+                    } if owner == id && title == "multiprocess-js-42" => script_ready = true,
                     _ => {}
                 }
             }
-            if !script_ready { thread::sleep(Duration::from_millis(5)); }
+            if !script_ready {
+                thread::sleep(Duration::from_millis(5));
+            }
         }
-        assert!(script_ready, "content process did not execute fixture JavaScript");
+        assert!(
+            script_ready,
+            "content process did not execute fixture JavaScript"
+        );
         let children = content_children();
-        assert!(!children.is_empty(), "no actual Servo content child was observed");
-        println!("Host PID {}; content child PIDs {:?}", std::process::id(), children);
+        assert!(
+            !children.is_empty(),
+            "no actual Servo content child was observed"
+        );
+        println!(
+            "Host PID {}; content child PIDs {:?}",
+            std::process::id(),
+            children
+        );
 
         session.request_screenshot(id).unwrap();
         let deadline = Instant::now() + Duration::from_secs(15);
@@ -125,18 +162,26 @@ mod windows {
             for event in session.poll() {
                 match event {
                     Event::BackendError(error) => panic!("backend error: {error}"),
-                    Event::View { event: ViewEvent::Crashed, .. } => panic!("content process crashed"),
-                    Event::View { id: owner, event: ViewEvent::Screenshot(result) } if owner == id => {
+                    Event::View {
+                        event: ViewEvent::Crashed,
+                        ..
+                    } => panic!("content process crashed"),
+                    Event::View {
+                        id: owner,
+                        event: ViewEvent::Screenshot(result),
+                    } if owner == id => {
                         let image = result.unwrap();
                         assert_eq!((image.width, image.height), (320, 240));
                         let i = (120 * 320 + 160) * 4;
-                        assert_eq!(&image.rgba[i..i+4], &[33, 170, 121, 255]);
+                        assert_eq!(&image.rgba[i..i + 4], &[33, 170, 121, 255]);
                         painted = true;
                     }
                     _ => {}
                 }
             }
-            if !painted { thread::sleep(Duration::from_millis(5)); }
+            if !painted {
+                thread::sleep(Duration::from_millis(5));
+            }
         }
         assert!(painted, "content process did not paint fixture");
         session.destroy_view(id).unwrap();
@@ -146,8 +191,13 @@ mod windows {
         let deadline = Instant::now() + Duration::from_secs(10);
         loop {
             let remaining = content_children();
-            if remaining.is_empty() { break; }
-            assert!(Instant::now() < deadline, "content children leaked after shutdown: {remaining:?}");
+            if remaining.is_empty() {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "content children leaked after shutdown: {remaining:?}"
+            );
             thread::sleep(Duration::from_millis(100));
         }
         println!("content_process_loads_script_and_paints: passed (unsandboxed)");

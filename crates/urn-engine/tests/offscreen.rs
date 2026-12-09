@@ -285,7 +285,14 @@ fn real_servo_loads_blocks_paints_and_manages_views() {
     policy.deny_host("127.0.0.2").unwrap();
     let viewport = Viewport::new(320, 240, 1.0).unwrap();
     let started = Instant::now();
-    let mut session = start_offscreen(EngineConfig { policy, ..Default::default() }, viewport).unwrap();
+    let mut session = start_offscreen(
+        EngineConfig {
+            policy,
+            ..Default::default()
+        },
+        viewport,
+    )
+    .unwrap();
     let initialization = started.elapsed();
     let views = (0..10)
         .map(|_| session.create_view(viewport).unwrap())

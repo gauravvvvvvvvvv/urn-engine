@@ -171,7 +171,10 @@ fn build_demo(args: impl IntoIterator<Item = OsString>) -> Result<PathBuf, Box<d
 fn test_engine(args: impl IntoIterator<Item = OsString>) -> Result<(), Box<dyn Error>> {
     // Compile the requested tests rather than a differently configured demo.
     let args: Vec<_> = args.into_iter().collect();
-    let cargo_end = args.iter().position(|arg| arg == "--").unwrap_or(args.len());
+    let cargo_end = args
+        .iter()
+        .position(|arg| arg == "--")
+        .unwrap_or(args.len());
     let base = [
         "test",
         "--locked",
@@ -219,9 +222,8 @@ fn test_engine(args: impl IntoIterator<Item = OsString>) -> Result<(), Box<dyn E
         }
     }
     let current_path = env::var_os("PATH").unwrap_or_default();
-    let search_path = env::join_paths(
-        std::iter::once(runtime).chain(env::split_paths(&current_path)),
-    )?;
+    let search_path =
+        env::join_paths(std::iter::once(runtime).chain(env::split_paths(&current_path)))?;
     run(cargo(&base).env("PATH", search_path).args(args))
 }
 
