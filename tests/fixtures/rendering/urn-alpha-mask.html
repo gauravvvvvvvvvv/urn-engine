@@ -1,0 +1,22 @@
+<!doctype html>
+<meta charset="utf-8">
+<title>URN isolated PNG alpha mask acceptance</title>
+<style>
+html, body { margin: 0; padding: 0; background: white; }
+.mask { width: 120px; height: 60px; position: relative;
+  mask-image: url("data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAHgAAAA8CAYAAACtrX6oAAAAm0lEQVR42u3RAQ0AAAjDsEvHOdh4QpdMQZP+pvwtHzBgwIABAwYMGDBgwIABAwYMGDBgwIABAwYMGDBgwIABAwYMGDBgwIABAwYMGDBgwIABAwYMGDBgwIABAwYMGDBgwIABAwYMGDBgwIABAwYMGDBgwIABAwYMGDBgwIABAwYMGDBgwIABAwYMGDBgwIABAwYMGDBgwIAB/wY+rnAHc3EuzsoAAAAASUVORK5CYII=");
+  mask-mode: alpha; mask-repeat: no-repeat; mask-origin: border-box;
+  mask-clip: border-box; mask-size: 100% 100%; mask-position: 0% 0%;
+}
+.red { background: red; position: absolute; inset: 0; }
+.second { left: 40px; right: 0; }
+.control { width: 120px; height: 60px; background: red; }
+.failed { mask-image: url("data:image/png;base64,aW52YWxpZA=="); }
+</style>
+<!-- Center samples (20,30), (60,30), (100,30): white, pink, red.
+     The two red children overlap; alpha must be applied once to their group. -->
+<div class="mask"><div class="red"></div><div class="red second"></div></div>
+<!-- Unmasked control at y=90: red. -->
+<div class="control"></div>
+<!-- Decode failure at y=150: white, not unmasked red. -->
+<div class="mask failed"><div class="red"></div></div>
