@@ -275,6 +275,8 @@ pub enum ViewEvent {
     },
     Console(String),
     ResourceRequested(RequestObservation),
+    /// Untrusted page-derived developer diagnostic, correlated by host request ID.
+    DomOutline { request: u64, result: Result<String, EngineError> },
     PermissionDenied(String),
     NewWindowDenied,
     CloseRequested,
@@ -330,6 +332,8 @@ pub trait Session {
     fn present(&mut self, id: ViewId) -> Result<(), EngineError>;
     fn poll(&mut self) -> Vec<Event>;
     /// Opt-in diagnostics only. A backend may not expose request observations.
+    /// Request bounded top-level DOM tag names only; no arbitrary script API.
+    fn request_dom_outline(&mut self, _id: ViewId, _request: u64) -> Result<(), EngineError> { Err(EngineError::Unsupported) }
     fn observe_requests(&mut self, _enabled: bool) -> Result<(), EngineError> { Err(EngineError::Unsupported) }
     /// Request an HTTP-cache clear. This does not clear all site data.
     fn clear_http_cache(&mut self) -> Result<(), EngineError> { Err(EngineError::Unsupported) }
