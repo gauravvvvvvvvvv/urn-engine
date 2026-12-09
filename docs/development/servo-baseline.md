@@ -38,6 +38,8 @@ $env:AWS_LC_SYS_CC = (Get-Command cl.exe).Source
 
 Keep LLVM available for the other Servo native dependencies. This override preserves the pinned AWS-LC source and default TLS validation.
 
+The Windows [SpiderMonkey release](https://github.com/servo/mozjs/releases/tag/mozjs-sys-v153.6.0-1) archive was downloaded and checked against the SHA-256 in the upstream pin. Set `MOZJS_ARCHIVE` to the verified local file to let both builds use the same native library without repeating the download.
+
 `cargo xtask build` stages the two ANGLE runtime DLLs beside the debug demo executable. `cargo xtask package` builds the release profile and stages the executable, DLLs, license, notices, lockfile and SHA-256 checksums under `target/preview`. Compatibility, performance and security reports remain separate release gates.
 
 ## Verification

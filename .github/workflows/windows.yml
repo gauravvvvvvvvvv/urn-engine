@@ -48,12 +48,23 @@ jobs:
           "AWS_LC_SYS_CC=$((Get-Command cl.exe).Source)" >> $env:GITHUB_ENV
           $env:Path.Split(';') | Where-Object { $_ -like "$vs*" } | Add-Content $env:GITHUB_PATH
           clang-cl --version
+      - name: Verify the pinned SpiderMonkey archive
+        run: |
+          $pin = @{}
+          Get-Content upstream/servo.lock | ForEach-Object {
+            if ($_ -match '^(mozjs_\w+) = "([^"]+)"$') { $pin[$Matches[1]] = $Matches[2] }
+          }
+          $archive = Join-Path $env:RUNNER_TEMP $pin.mozjs_archive
+          curl.exe --fail --location --retry 2 --output $archive "https://github.com/servo/mozjs/releases/download/$($pin.mozjs_release)/$($pin.mozjs_archive)"
+          if ($LASTEXITCODE -ne 0) { throw "SpiderMonkey download failed" }
+          if ((Get-FileHash -LiteralPath $archive).Hash -ne $pin.mozjs_sha256) { throw "SpiderMonkey archive checksum mismatch" }
+          "MOZJS_ARCHIVE=$archive" >> $env:GITHUB_ENV
       - uses: actions/cache@v4
         with:
           path: |
             ~/.cargo/registry
             target
-          key: urn-engine-${{ runner.os }}-x64-llvm20-dev-nodebug-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', '.cargo/config.toml', '.github/workflows/windows.yml') }}
+          key: urn-engine-${{ runner.os }}-x64-llvm20-dev-nodebug-${{ hashFiles('Cargo.lock', 'rust-toolchain.toml', 'upstream/servo.lock', '.cargo/config.toml', '.github/workflows/windows.yml') }}
       - run: cargo xtask build
       - run: cargo xtask test
       - run: cargo clippy --locked --workspace --all-targets -- -D warnings
