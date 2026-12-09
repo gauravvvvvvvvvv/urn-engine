@@ -4,7 +4,9 @@ Urn Engine is an experimental, independently embeddable Rust web engine for Wind
 
 Phase 1 is in development. Use controlled fixtures and trusted test content. See the [verification record](docs/phase-1/progress.md) and [security scope](SECURITY.md).
 
-## Development
+## Development (local Windows only)
+
+GitHub is used for source control only. Urn does not run GitHub Actions or other hosted CI.
 
 ```powershell
 cargo test --locked
@@ -19,5 +21,7 @@ cargo xtask build
 cargo xtask demo http://127.0.0.1:8000/
 cargo xtask test
 ```
+
+For one-command local verification and evidence logs, run `pwsh -File scripts/verify-phase1.ps1`. See the [local verification guide](docs/development/local-verification.md) for the prerequisites, smoke fixtures, optional stress runs and packaging.
 
 See the [embedding architecture](docs/architecture.md), [contributor guide](CONTRIBUTING.md) and [third-party components](THIRD_PARTY_NOTICES.md). Urn Engine is licensed under [MPL-2.0](LICENSE).
