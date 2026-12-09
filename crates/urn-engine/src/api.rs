@@ -124,6 +124,9 @@ pub struct EngineConfig {
     /// Trusted embedder consent, isolated synthetic debugging only; never enable for a persistent profile.
     #[cfg(feature = "local-debugger")]
     pub local_debugger_confirmed: bool,
+    /// Explicit native consent for read-only document source enumeration, nonpersistent only.
+    #[cfg(feature = "local-debugger")]
+    pub document_inspector_confirmed: bool,
     /// Dedicated existing normal-profile directory, never passed by a temporary host.
     pub persistent_profile: Option<std::path::PathBuf>,
     /// Experimental content subprocesses; not a Windows security sandbox.
@@ -316,7 +319,23 @@ pub struct ResponseMetadata {
     pub completed: bool,
 }
 
+#[cfg(feature = "local-debugger")]
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct DocumentSources {
+    pub view: ViewId,
+    /// Sanitized HTTP(S) source URLs. No credentials, queries, fragments or source text.
+    pub sources: Vec<String>,
+}
+
 pub trait Session {
+    #[cfg(feature = "local-debugger")]
+    fn document_sources_request(&mut self, _id: ViewId) -> Result<(), EngineError> { Err(EngineError::Unsupported) }
+    #[cfg(feature = "local-debugger")]
+    fn document_sources_poll(&mut self) -> Result<Option<DocumentSources>, EngineError> { Err(EngineError::Unsupported) }
+    #[cfg(feature = "local-debugger")]
+    fn document_sources_pending(&self) -> bool { false }
+    #[cfg(feature = "local-debugger")]
+    fn document_sources_cancel(&mut self) {}
     #[cfg(feature = "local-debugger")]
     fn debugger_action(&mut self, _action: crate::DebugAction) -> Result<(), EngineError> { Err(EngineError::Unsupported) }
     #[cfg(feature = "local-debugger")]
