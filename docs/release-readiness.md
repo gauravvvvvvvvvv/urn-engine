@@ -909,3 +909,22 @@ cargo test -p urn-engine --features servo-backend --test offscreen -- --nocaptur
 Remove-Item Env:URN_ALPHA_MASK_TEST
 ```
 Expected marker URN_WEBRENDER_ALPHA_MASK_GROUP=PASS is not observed evidence. Actual GPU and software pixels, invalidation after decode, geometry and WPT remain gates. Direct Git cloning failed DNS resolution here and Cargo/rustc are not installed; connector commits succeeded. **Release decision: NO-GO.** 669 tracked targets, not a percentage; three Python tests executed and passed, zero browser/runtime tests executed. Main unchanged.
+
+
+## Synthetic native autofill response transport — December 10, 2026
+
+Branch [engineering/synthetic-autofill-transport](https://github.com/gauravvvvvvvvvv/urn-engine/tree/engineering/synthetic-autofill-transport), commits 9a2bd4d30b3fc42e956e7f1ed8e6fd74fa8968f0, 948f58d75aed6f32690f324bb6ea13a04edf5bb6, and ada5589c640b53ec948f2729d50feb5b29d1f3d3. Combined patch includes the preceding native input mutation primitive and extends the existing ContextMenu response channel. A native context menu on an eligible password field roots the exact document, form and unique empty text/password inputs; the original embedder control ID binds WebView, pipeline and per-document menu index. Explicit host confirmation consumes the ContextMenu object. Script removes the stored control before dispatch, checks a 15-second monotonic expiry, rediscovers the unique current pair, verifies rooted identity, and invokes the native mutation primitive. Superseded menus are removed by the existing context-menu lifecycle.
+
+This is a synthetic transport experiment, not a production trust boundary: only the fixed https://urn-fill.invalid/login and /submit fixture are eligible, and the reply carries no arbitrary username/password data. The fixed synthetic values are set by script. The host return value means the reply was queued, not that fields were mutated. The integration test uses the native WebResourceLoad interception path to serve a fixed HTTPS-origin fixture; it does not assert actual TLS certificate validation. No real credential read, host vault integration, authenticated renderer authority or real native confirmation UI is enabled. Tests for declined consent, replaced inputs, changed action, superseded menu, successful fill, nonempty input rejection and unrelated documents are written, not executed. Native setter reentrancy, acknowledgement, hostile renderer security and cross-navigation tests remain gates.
+
+All six pinned upstream Git blob identities and 16 unique replacement anchors were checked against the combined manifest. Three synthetic Python installer tests actually passed; committed installer blob 09a9d2df69a05f5c1b8a8e80a94773eb96263062 matched the local executed file. Separate pristine pinned Servo checkout (this combined patch includes the primitive; do not apply both installers to the same files):
+```powershell
+python "<urn-engine>/upstream/patches/synthetic-autofill-transport/apply.py" --self-test
+python "<urn-engine>/upstream/patches/synthetic-autofill-transport/apply.py" --source "<pristine pinned Servo checkout>"
+python "<urn-engine>/upstream/patches/synthetic-autofill-transport/apply.py" --source "<pristine pinned Servo checkout>" --apply
+Set-Location "<pristine pinned Servo checkout>"
+cargo check -p servo
+cargo test -p servo-script --lib urn_fill_policy_tests -- --nocapture
+cargo test -p servo --test context_menu urn_synthetic_fill -- --nocapture
+```
+Use the existing prepared Windows toolchain. No new browser or Rust test was executed. **Release decision: NO-GO.** 670 tracked targets, not a completion percentage. Across the mask and autofill transport batches six Python tests passed; zero actual rendering or native autofill tests passed. Both main branches unchanged.
