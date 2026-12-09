@@ -847,3 +847,23 @@ Expected seven direct and five signed tests. Windows NTFS publication, locks, AC
 Trusted document-bound typed autofill, actual CSS mask display-list/WebRender integration, OS-enforced site isolation, exclusive download ownership and trusted registration, normal-browser debugger integration and actual breakpoint execution, actual WPT baseline/candidate execution, production distribution and full Windows acceptance remain unresolved. The stable-painter experiment advances host-side background-tab movement without implementing arbitrary migration of existing shared-painter WebViews. The existing standalone debugger fixture has not been connected to normal browsing; production consent and target identity, cross-navigation teardown, and actual actor execution remain security gates. No real WPT-compatible binaries or prepared runner were available here. Do not count tooling or source patches as executed browser tests.
 
 **Release decision: NO-GO.** 666 acceptance targets, not completed features. Fourteen Python tests executed and passed; zero new Rust or native runtime tests executed.
+
+
+## Exclusive original-response callback diversion — December 10, 2026
+
+Engine branch [engineering/exclusive-download-callback](https://github.com/gauravvvvvvvvvv/urn-engine/tree/engineering/exclusive-download-callback), commit 3dd4a0db672190d58cee70104d3f23a1f0fc7012. The original-fetch patch now offers a separate opt-in exclusive registration; the default mirror remains unchanged. Eligible attachment headers latch diversion, the ordinary target receives synthetic LoadCancelled headers and terminal status instead of real headers/body, and receiver failure or overflow cannot fall back to ordinary body delivery after the latch. Three Rust spy tests were authored; the source was retrieved after the push, but no Rust compilation or execution was performed.
+
+This is only exclusive at the callback boundary. It does not isolate HTTP cache bytes, authenticate navigation identity, propagate upstream fetch cancellation, or connect the native Save As workflow. Callback ordering and real navigation behavior must be verified. Keep this experiment disabled for real traffic.
+
+Use a separate pristine checkout of pinned Servo 4e136d8ef31b7c4748fbfac606ca463f3efd7537 and the exclusive-download-callback engine worktree:
+```powershell
+python "<urn-engine>/upstream/patches/original-fetch-stream/apply.py" --self-test
+python "<urn-engine>/upstream/patches/original-fetch-stream/apply.py" --source "<pristine pinned Servo checkout>"
+# Only after successful preflight:
+python "<urn-engine>/upstream/patches/original-fetch-stream/apply.py" --source "<pristine pinned Servo checkout>" --apply
+Set-Location "<pristine pinned Servo checkout>"
+cargo test -p servo-net --lib urn_original_stream -- --nocapture
+```
+Expected additional tests: exclusive_attachment_never_reaches_original_consumer, exclusive_overflow_and_receiver_death_never_fall_back, exclusive_non_attachment_and_legacy_mirror_keep_normal_delivery. These are written tests, not observed passes. Do not apply the patch over previously modified vendor files.
+
+**Release decision: NO-GO.** 667 tracked targets; zero new runtime tests passed in this batch. All prior critical gates and Windows acceptance remain outstanding. Main unchanged.
