@@ -109,7 +109,27 @@ mod windows {
                         let write_mode = first.starts_with("GET /write ");
                         let extra = if write_mode { "Set-Cookie: urn_gate=A; Max-Age=3600; Path=/; SameSite=Lax\r\n" } else { "" };
                         let setup = if write_mode { "localStorage.setItem('urn_gate','A');" } else { "" };
-                        let body = format!(r#"<!doctype html><title>pending</title><style>html,body{{margin:0;background:rgb(10,20,30)}}#box{{width:40px;height:40px;background:rgb(33,170,121)}}</style><div id=box></div><script>{setup}document.title='URN profile '+(localStorage.getItem('urn_gate')||'missing')+'|'+(document.cookie.split('; ').includes('urn_gate=A')?'A':'missing');</script>"#);
+                        let idb_write = if write_mode { "true" } else { "false" };
+                        let body = format!(r#"<!doctype html><title>pending</title><style>html,body{{margin:0;background:rgb(10,20,30)}}#box{{width:40px;height:40px;background:rgb(33,170,121)}}</style><div id=box></div>
+<script>
+{setup}
+const request = r => new Promise((resolve,reject)=>{{r.onsuccess=()=>resolve(r.result);r.onerror=()=>reject(Error('request failed'));}});
+async function probe() {{
+  const open=indexedDB.open('urn-profile-gate',1);
+  open.onupgradeneeded=()=>open.result.createObjectStore('records');
+  const db=await request(open);
+  try {{
+    if ({idb_write}) {{
+      const tx=db.transaction('records','readwrite');
+      const done=new Promise((resolve,reject)=>{{tx.oncomplete=resolve;tx.onabort=()=>reject(Error('transaction aborted'));}});
+      tx.objectStore('records').put('A','marker');
+      await done;
+    }}
+    return (await request(db.transaction('records').objectStore('records').get('marker')))||'missing';
+  }} finally {{ db.close(); }}
+}}
+probe().then(value=>{{document.title='URN profile '+(localStorage.getItem('urn_gate')||'missing')+'|'+(document.cookie.split('; ').includes('urn_gate=A')?'A':'missing')+'|'+value;}},()=>{{document.title='URN profile IDB-error';}});
+</script>"#);
                         let _ = write!(stream,
                             "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nCache-Control: no-store\r\n{extra}Content-Length: {}\r\nConnection: close\r\n\r\n{body}",
                             body.len());
@@ -122,14 +142,14 @@ mod windows {
             }
         });
 
-        run_host(&base, "write", Some(&a), "URN profile A|A", true);
-        run_host(&base, "read", Some(&a), "URN profile A|A", false);
-        run_host(&base, "read", Some(&b), "URN profile missing|missing", false);
-        run_host(&base, "write", None, "URN profile A|A", false);
-        run_host(&base, "read", None, "URN profile missing|missing", false);
+        run_host(&base, "write", Some(&a), "URN profile A|A|A", true);
+        run_host(&base, "read", Some(&a), "URN profile A|A|A", false);
+        run_host(&base, "read", Some(&b), "URN profile missing|missing|missing", false);
+        run_host(&base, "write", None, "URN profile A|A|A", false);
+        run_host(&base, "read", None, "URN profile missing|missing|missing", false);
         stop.store(true, Ordering::Relaxed);
         worker.join().unwrap();
-        println!("PASS: cookie and localStorage persistence across host restarts, distinct profile isolation, and temporary-storage reset.");
+        println!("PASS: cookie, localStorage and IndexedDB persistence across host restarts, distinct profile isolation, and temporary-storage reset.");
     }
 
     fn host(url: Url, profile: Option<PathBuf>, expected: &str, zoom: bool) {
