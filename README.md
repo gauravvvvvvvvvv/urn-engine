@@ -1,19 +1,23 @@
 # Urn Engine
 
-An experimental Rust-native web engine for [Urn](https://github.com/gauravvvvvvvvvv/urn).
+Urn Engine is an experimental, independently embeddable Rust web engine for Windows x64. The `0.1.0-dev` workspace uses Servo as the Phase 1 rendering foundation. Gecko serves as an architecture and compatibility reference.
 
-Our goal is to progressively replace Gecko's non-Rust subsystems while preserving web compatibility and security. Existing Rust components, including Stylo and WebRender, and suitable Servo code are candidates for reuse. Gecko is a reference and potential transitional runtime, not yet an integrated backend.
-
-## Status
-
-This repository currently contains an embedding API scaffold only. It cannot navigate, execute JavaScript, render pages or safely process untrusted web content.
+Phase 1 is in development. Use controlled fixtures and trusted test content. See the [verification record](docs/phase-1/progress.md) and [security scope](SECURITY.md).
 
 ## Development
 
-```sh
-cargo test --workspace
+```powershell
+cargo test --locked
+cargo xtask check
+cargo xtask security
 ```
 
-See [architecture](docs/architecture.md) for the migration and acceptance gates.
+Set up the [Windows build dependencies](docs/development/servo-baseline.md) before building the reference host and running the Servo integration test.
 
-MPL-2.0. Upstream components retain their original licenses and notices.
+```powershell
+cargo xtask build
+cargo xtask demo http://127.0.0.1:8000/
+cargo xtask test
+```
+
+See the [embedding architecture](docs/architecture.md), [contributor guide](CONTRIBUTING.md) and [third-party components](THIRD_PARTY_NOTICES.md). Urn Engine is licensed under [MPL-2.0](LICENSE).

@@ -1,27 +1,21 @@
-# Architecture and migration
+# Embedding architecture
 
-## Goal
+Urn Engine owns the public embedding contract, event delivery and host policies. The optional `servo-backend` feature creates Servo sessions. Servo supplies document, JavaScript, layout, networking, storage and compositing. Applications can compile against the public API without enabling Servo. The reference host runs independently of the Urn browser.
 
-Native Rust ownership of browser and engine code. Transitional dependencies on C/C++ (including SpiderMonkey) are allowed only when explicit. A strictly Rust-only engine remains a long-term goal; do not claim it is achieved.
+## Runtime and rendering
 
-## First engineering gate: Gecko baseline
+- The host event-loop thread owns the session, WebViews and rendering context. Servo wakeups post a host event. `Session::poll` pumps Servo and collects events on that thread.
+- Commands acknowledge submission or return typed errors. Frame, screenshot and load observations arrive later. Navigation IDs identify accepted host commands. Servo's load observations describe view state and can also come from page-initiated loads.
+- The GPU path uses Servo's `WindowRenderingContext` on a native child window. The native host owns toolbar geometry and gives Servo physical coordinates relative to the page window.
+- Offscreen fixtures use Servo's software rendering context. Embedder shutdown drops views and the session before destroying the host window.
+- Servo v0.8.0 initializes process-global options once. Urn reports a typed error on subsequent initialization attempts.
 
-1. Pin a supported Firefox/Gecko source revision and its toolchain.
-2. Reproduce a Windows x64 build and run its test suite.
-3. Investigate a minimal native embedding boundary, including event loop, process startup, rendering surfaces and input. Gecko is not a stable general-purpose embedding SDK.
-4. Inventory existing Rust components and map C++ boundaries, including XPCOM and IPC.
-5. If embedding is infeasible, evaluate Servo as an alternative runtime and document the compatibility tradeoffs before selecting it.
+## Current scope
 
-## Migration
+The engine enables bundled resources, clipboard, JavaScript JIT, SubtleCrypto and the Windows ANGLE path. The native host uses winit 0.30.13 and Win32 controls. The current Servo API lacks a host stop command, so the capability is unavailable and the demo disables that control. New windows and permission grants are denied by default. The initial storage profile is temporary.
 
-Start with isolated, testable subsystems. Reuse upstream Rust implementations where compatible. Do not mechanically translate the entire Gecko tree. Require differential tests against Gecko, relevant Web Platform Tests, fuzzing and regression coverage before replacing a component.
+Download controls, durable profiles, correlated terminal navigation IDs and renderer isolation need further implementation. See [network policy](security/network-policy.md) and [Windows isolation](security/windows-isolation.md).
 
-Proposed components: HTML parsing, DOM, CSS/Stylo, layout, WebRender, networking, storage, JavaScript runtime, content filtering and IPC. DOM, layout and JS are coupled and need their own design reviews.
+## Upstream maintenance
 
-## Security
-
-Preserve sandboxing, process isolation, same-origin enforcement, certificate validation, storage partitioning and timely upstream security updates. Audit every FFI boundary and document its unsafe invariants. No release should be recommended for untrusted browsing until isolation and compatibility gates pass.
-
-## API
-
-The embedding API starts deliberately small. It is provisional, not a stable ABI; navigation lifecycle, rendering surfaces, input, events and profiles require further design.
+Track the immutable [Servo revision](../upstream/servo.lock) and compare against unmodified servoshell. Keep Servo's upstream dependency versions during integration. Use differential fixtures, relevant WPT coverage and a review of compatibility, trust boundaries and licensing when replacing any subsystem.

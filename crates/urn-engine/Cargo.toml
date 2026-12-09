@@ -9,7 +9,7 @@ servo-backend = ["dep:dpi", "dep:euclid", "dep:raw-window-handle", "dep:servo"]
 
 [dependencies]
 keyboard-types = "0.8.3"
-url = "2.5"
+url = "2.5.9"
 dpi = { version = "0.1.2", optional = true }
 euclid = { version = "0.22", optional = true }
 raw-window-handle = { version = "0.6", optional = true }

@@ -28,8 +28,18 @@ if ((git rev-parse HEAD) -ne '4e136d8ef31b7c4748fbfac606ca463f3efd7537') { throw
 
 `--media-stack dummy` is the upstream switch for a no-media build. Use it consistently across a comparison and record the flags. The default upstream media build uses GStreamer 1.22.8 on Windows. The pinned release config uses `clang-cl.exe` and `lld-link.exe`. The Windows bootstrap supplies moztools 4.0 and pulls LLVM, CMake, Ninja and WiX through its WinGet manifest. SpiderMonkey (`mozjs 0.26.13`), FreeType and ANGLE are native components in this release. WiX serves installer packaging.
 
-On MSVC 14.52, use Clang 22 or newer. The Visual Studio 2026 STL rejects Clang 20 with `STL1000` during `glslopt` compilation. The pinned upstream CI uses Clang 20.1 with a different MSVC installation. Set `LIBCLANG_PATH` to the corresponding x64 LLVM directory and confirm `clang-cl --version` before running Cargo.
+On MSVC 14.52, use Clang 22 or newer. The Visual Studio 2026 STL rejects Clang 20 with `STL1000` during `glslopt` compilation. The pinned upstream CI uses Clang 20.1 with a different MSVC installation. Set `LIBCLANG_PATH` to the corresponding x64 LLVM directory and confirm `clang-cl --version` before running Cargo. Check the compiler's resource path with `clang-cl /clang:-print-resource-dir`. Its bundled `include/xmmintrin.h` must be present. A portable Clang installation without these headers left unresolved SSE symbols when linking WebRender.
+
+The pinned `aws-lc-sys 0.46.0` build supports a crate-local C compiler override. If newer clang-cl rejects the HRSS vector intrinsics, select the Visual Studio C compiler for AWS-LC from an x64 developer shell.
+
+```powershell
+$env:AWS_LC_SYS_CC = (Get-Command cl.exe).Source
+```
+
+Keep LLVM available for the other Servo native dependencies. This override preserves the pinned AWS-LC source and default TLS validation.
+
+`cargo xtask build` stages the two ANGLE runtime DLLs beside the debug demo executable. `cargo xtask package` builds the release profile and stages the executable, DLLs, license, notices, lockfile and SHA-256 checksums under `target/preview`. Compatibility, performance and security reports remain separate release gates.
 
 ## Verification
 
-The source SHA and toolchain pin have been checked. The unmodified servoshell build attempt reached native dependency compilation and failed with `STL1000` under Clang 20.1.8 and MSVC 14.52. A retry requires compatible LLVM and native dependencies. Native window, Servo tests, WPT and baseline measurements require separate observed runs. See [progress](../phase-1/progress.md).
+The source SHA and toolchain pin have been checked. The unmodified servoshell build reached native dependency compilation and failed with `STL1000` under Clang 20.1.8 and MSVC 14.52. Clang 22.1.8 advanced past that error. Selecting MSVC for AWS-LC and restoring LLVM's matching resource headers advanced compilation past the AWS-LC and WebRender failures. The retry used `cargo build --locked -p servoshell --no-default-features --features default_base` with `CARGO_PROFILE_DEV_DEBUG=0`. Native window, Servo tests, WPT and baseline measurements require separate observed runs. See [progress](../phase-1/progress.md).
