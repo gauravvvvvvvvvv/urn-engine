@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: MPL-2.0
 
 use std::any::Any;
-use std::cell::RefCell;
+use std::cell::{Cell, RefCell};
 use std::collections::{BTreeMap, BTreeSet};
 use std::rc::Rc;
 use std::sync::{Arc, OnceLock};
@@ -13,7 +13,7 @@ use servo::{EventLoopWaker, RenderingContext, Servo, ServoBuilder, WebView, WebV
 
 use crate::{
     Capabilities, Cursor, EngineConfig, EngineError, Event, Input, MouseButton, NavigationId,
-    NavigationState, NativeSurfaceOwner, Point, RequestPolicy, Screenshot, Session, Url, ViewEvent, ViewId, Viewport,
+    NavigationState, NativeSurfaceOwner, Point, RequestObservation, RequestPolicy, Screenshot, Session, Url, ViewEvent, ViewId, Viewport,
 };
 
 static STARTED: OnceLock<()> = OnceLock::new();
@@ -81,6 +81,7 @@ struct ServoSession {
     next_navigation: u64,
     events: Events,
     policy: Rc<RequestPolicy>,
+    observe_requests: Rc<Cell<bool>>,
     experimental_multiprocess: bool,
 }
 
@@ -138,6 +139,7 @@ impl ServoSession {
             next_navigation: 1,
             events,
             policy,
+            observe_requests: Rc::new(Cell::new(false)),
             experimental_multiprocess: config.experimental_multiprocess,
         })
     }
@@ -168,7 +170,7 @@ impl ServoSession {
             .ok_or(EngineError::BackendFailed("allocating a view ID"))?;
         let view = WebViewBuilder::new(&self.servo, surface)
             .hidpi_scale_factor(Scale::new(viewport.scale()))
-            .delegate(Rc::new(ViewDelegate { id, events: self.events.clone(), policy: self.policy.clone() }))
+            .delegate(Rc::new(ViewDelegate { id, events: self.events.clone(), policy: self.policy.clone(), observe_requests: self.observe_requests.clone() }))
             .build();
         view.hide();
         self.views.insert(id, (view, viewport));
@@ -391,6 +393,32 @@ impl Session for ServoSession {
         Ok(())
     }
 
+    fn observe_requests(&mut self, enabled: bool) -> Result<(), EngineError> {
+        self.observe_requests.set(enabled);
+        if !enabled {
+            self.events.borrow_mut().retain(|event| !matches!(event,
+                Event::View { event: ViewEvent::ResourceRequested(_), .. }));
+        }
+        Ok(())
+    }
+
+    fn clear_http_cache(&mut self) -> Result<(), EngineError> {
+        self.servo.network_manager().clear_cache();
+        Ok(())
+    }
+
+    fn clear_cookies_and_web_storage(&mut self) -> Result<(), EngineError> {
+        use servo::StorageType;
+        let manager = self.servo.site_data_manager();
+        let types = StorageType::Cookies | StorageType::Local | StorageType::Session;
+        let sites: Vec<String> = manager.site_data(types).into_iter().map(|site| site.name()).collect();
+        let names: Vec<&str> = sites.iter().map(String::as_str).collect();
+        manager.clear_site_data(&names, types);
+        // Cookie enumeration groups by site; also request all-cookie removal.
+        manager.clear_cookies(None);
+        Ok(())
+    }
+
     fn poll(&mut self) -> Vec<Event> {
         self.servo.spin_event_loop();
 
@@ -540,6 +568,7 @@ struct ViewDelegate {
     id: ViewId,
     events: Events,
     policy: Rc<RequestPolicy>,
+    observe_requests: Rc<Cell<bool>>,
 }
 
 impl ViewDelegate {
@@ -647,6 +676,19 @@ impl servo::WebViewDelegate for ViewDelegate {
     }
 
     fn load_web_resource(&self, _: WebView, load: servo::WebResourceLoad) {
+        if self.observe_requests.get() {
+            let request = load.request();
+            let url = request.url.as_url();
+            if let Some(observation) = RequestObservation::new(url, request.method.as_str(), request.is_redirect,
+                request.is_for_main_frame, self.policy.allows_fetch_current(url, request.is_redirect)) {
+                // Bound pending diagnostics independently of normal engine events.
+                let mut events = self.events.borrow_mut();
+                if events.iter().filter(|event| matches!(event, Event::View {
+                    event: ViewEvent::ResourceRequested(_), .. })).take(256).count() < 256 {
+                    events.push(Event::View { id: self.id, event: ViewEvent::ResourceRequested(observation) });
+                }
+            }
+        }
         apply_resource_policy(load, &self.policy);
     }
 
