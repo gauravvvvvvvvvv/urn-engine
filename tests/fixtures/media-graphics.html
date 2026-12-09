@@ -1,0 +1,115 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<title>URN media and graphics fixture</title>
+<style>
+  body { font: 16px system-ui, sans-serif; max-width: 760px; margin: 2rem auto; padding: 0 1rem; }
+  canvas { border: 1px solid #888; width: 96px; height: 96px; }
+  pre { white-space: pre-wrap; background: #eee; padding: 1rem; color: #111; }
+</style>
+<h1>Media and graphics capability checks</h1>
+<p>Controlled loopback fixture only. A missing API is reported as unsupported, never as a pass.</p>
+<button id="run">Run graphics and media checks</button>
+<canvas id="gl" width="4" height="4"></canvas>
+<audio id="audio" controls></audio>
+<video id="video" controls width="160" height="120" muted playsinline></video>
+<pre id="results">Waiting for user gesture</pre>
+<script>
+"use strict";
+const results = {};
+const report = (name, state, detail = "") => {
+  results[name] = { state, detail };
+  document.querySelector("#results").textContent = JSON.stringify(results, null, 2);
+};
+const deadline = (promise, ms = 8000) => Promise.race([
+  promise, new Promise((_, reject) => setTimeout(() => reject(new Error("timeout")), ms))
+]);
+function testWebGL() {
+  try {
+    const gl = document.querySelector("#gl").getContext("webgl", { preserveDrawingBuffer: true });
+    if (!gl) return report("WebGL", "UNSUPPORTED", "No context");
+    gl.clearColor(1, 0, 0, 1);
+    gl.clear(gl.COLOR_BUFFER_BIT);
+    const pixel = new Uint8Array(4);
+    gl.readPixels(0, 0, 1, 1, gl.RGBA, gl.UNSIGNED_BYTE, pixel);
+    const ok = pixel[0] === 255 && pixel[1] === 0 && pixel[2] === 0 &&
+      pixel[3] === 255 && gl.getError() === gl.NO_ERROR;
+    report("WebGL", ok ? "PASS" : "FAIL", Array.from(pixel).join(","));
+  } catch (error) { report("WebGL", "FAIL", String(error)); }
+}
+async function testWebGPU() {
+  if (!navigator.gpu) return report("WebGPU", "UNSUPPORTED", "navigator.gpu missing");
+  let device, source, target;
+  try {
+    const adapter = await deadline(navigator.gpu.requestAdapter());
+    if (!adapter) return report("WebGPU", "UNSUPPORTED", "No adapter");
+    device = await deadline(adapter.requestDevice());
+    source = device.createBuffer({ size: 4, usage: GPUBufferUsage.COPY_SRC, mappedAtCreation: true });
+    new Uint32Array(source.getMappedRange())[0] = 0x13579bdf;
+    source.unmap();
+    target = device.createBuffer({ size: 4, usage: GPUBufferUsage.COPY_DST | GPUBufferUsage.MAP_READ });
+    const encoder = device.createCommandEncoder();
+    encoder.copyBufferToBuffer(source, 0, target, 0, 4);
+    device.queue.submit([encoder.finish()]);
+    await deadline(target.mapAsync(GPUMapMode.READ));
+    const actual = new Uint32Array(target.getMappedRange())[0];
+    target.unmap();
+    report("WebGPU", actual === 0x13579bdf ? "PASS" : "FAIL", actual.toString(16));
+  } catch (error) { report("WebGPU", "FAIL", String(error)); }
+  finally {
+    if (source) source.destroy();
+    if (target) target.destroy();
+    if (device) device.destroy();
+  }
+}
+function wave() {
+  const rate = 44100, samples = 22050;
+  const bytes = new ArrayBuffer(44 + samples * 2), view = new DataView(bytes);
+  const ascii = (offset, text) => {
+    for (let i = 0; i < text.length; ++i) view.setUint8(offset + i, text.charCodeAt(i));
+  };
+  ascii(0, "RIFF"); view.setUint32(4, bytes.byteLength - 8, true); ascii(8, "WAVE");
+  ascii(12, "fmt "); view.setUint32(16, 16, true);
+  view.setUint16(20, 1, true); view.setUint16(22, 1, true);
+  view.setUint32(24, rate, true); view.setUint32(28, rate * 2, true);
+  view.setUint16(32, 2, true); view.setUint16(34, 16, true);
+  ascii(36, "data"); view.setUint32(40, samples * 2, true);
+  for (let i = 0; i < samples; ++i) {
+    view.setInt16(44 + i * 2, Math.round(1800 * Math.sin(2 * Math.PI * 440 * i / rate)), true);
+  }
+  return new Blob([bytes], { type: "audio/wav" });
+}
+async function playback(name, element, src) {
+  let maxTime = 0;
+  const update = () => { maxTime = Math.max(maxTime, element.currentTime || 0); };
+  element.addEventListener("timeupdate", update);
+  try {
+    const ended = new Promise((resolve, reject) => {
+      element.addEventListener("ended", resolve, { once: true });
+      element.addEventListener("error", () => reject(new Error("media error " +
+        (element.error && element.error.code))), { once: true });
+    });
+    element.src = src;
+    // Called from the user's click handler; do not depend on autoplay permission.
+    await deadline(Promise.all([Promise.resolve(element.play()), ended]));
+    update();
+    const decoded = name !== "WebM video" || (element.videoWidth > 0 && element.videoHeight > 0);
+    report(name, maxTime > 0 && decoded ? "PASS" : "FAIL",
+      "timeline advanced to " + maxTime + "s; audible output and displayed video require manual checks");
+  } catch (error) { report(name, "FAIL", String(error)); }
+  finally { element.removeEventListener("timeupdate", update); }
+}
+document.querySelector("#run").addEventListener("click", async (event) => {
+  event.currentTarget.disabled = true;
+  testWebGL();
+  const audioUrl = URL.createObjectURL(wave());
+  // The optional synthetic WebM is generated locally by the documented FFmpeg command.
+  const videoUrl = new URLSearchParams(location.search).get("video") === "1" ? "synthetic-video.webm" : null;
+  const tasks = [playback("WAV audio", document.querySelector("#audio"), audioUrl), testWebGPU()];
+  if (videoUrl) tasks.push(playback("WebM video", document.querySelector("#video"), videoUrl));
+  else report("WebM video", "NOT_RUN", "Generate local synthetic-video.webm and reload with ?video=1");
+  await Promise.allSettled(tasks);
+  URL.revokeObjectURL(audioUrl);
+  document.title = "URN media graphics results";
+});
+</script>
