@@ -1,0 +1,6 @@
+repository = "https://github.com/servo/servo.git"
+tag = "v0.8.0"
+revision = "4e136d8ef31b7c4748fbfac606ca463f3efd7537"
+crate_version = "0.8.0"
+toolchain = "1.99.1"
+primary_target = "x86_64-pc-windows-msvc"
