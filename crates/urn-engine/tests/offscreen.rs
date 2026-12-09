@@ -78,6 +78,11 @@ impl Fixture {
                 let mut headers = String::new();
                 let mut content_type = "text/html; charset=utf-8";
                 let body = match path {
+                    "/data-write" => {
+                        headers = String::from("Set-Cookie: urn_clear=A; Path=/; Max-Age=3600\r\n");
+                        String::from(r#"<!doctype html><title>pending</title><script>localStorage.setItem('urn_clear','A');sessionStorage.setItem('urn_clear','A');document.title='data-'+localStorage.getItem('urn_clear')+sessionStorage.getItem('urn_clear')+(document.cookie.includes('urn_clear=A')?'A':'X');</script>"#)
+                    }
+                    "/data-read" => String::from(r#"<!doctype html><title>pending</title><script>document.title='data-'+(localStorage.getItem('urn_clear')||'X')+(sessionStorage.getItem('urn_clear')||'X')+(document.cookie.includes('urn_clear=A')?'A':'X');</script>"#),
                     "/split-left" => String::from(r#"<!doctype html><title>left pending</title><style>html,body{margin:0;background:rgb(24,130,45)}</style><script>document.title='left-'+(6*7);</script>"#),
                     "/split-right" => String::from(r#"<!doctype html><title>right pending</title><style>html,body{margin:0;background:rgb(44,77,190)}</style><script>document.title='right-'+(6*7);</script>"#),
                     "/icons" => include_str!("../../../tests/fixtures/rendering/icons.html").into(),
@@ -535,6 +540,39 @@ fn real_servo_loads_blocks_paints_and_manages_views() {
     assert_eq!(session.present(right), Err(EngineError::InvalidView(right)));
     session.present(icon_view).unwrap();
     println!("URN_AUXILIARY_SURFACES=PASS");
+
+    session.observe_requests(true).unwrap();
+    session.navigate(icon_view, &fixture.url("/data-write")).unwrap();
+    let mut observed = false;
+    let mut stored = false;
+    wait_for(&mut session, "request diagnostics and populated synthetic storage", |event| {
+        match event {
+            Event::View { id, event: ViewEvent::ResourceRequested(request) } if id == icon_view => {
+                if request.main_frame && request.origin == fixture.url("/").origin().ascii_serialization() {
+                    assert_eq!(request.method, "GET");
+                    assert!(request.host_policy_allowed);
+                    observed = true;
+                }
+            }
+            Event::View { id, event: ViewEvent::TitleChanged(Some(title)) } if id == icon_view => {
+                stored |= title == "data-AAA";
+            }
+            _ => {}
+        }
+        observed && stored
+    });
+    session.observe_requests(false).unwrap();
+    session.clear_http_cache().unwrap();
+    session.clear_cookies_and_web_storage().unwrap();
+    session.navigate(icon_view, &fixture.url("/data-read")).unwrap();
+    wait_for(&mut session, "cleared cookies/localStorage/sessionStorage", |event| {
+        match event {
+            Event::View { event: ViewEvent::ResourceRequested(_), .. } => panic!("diagnostics still recording"),
+            Event::View { id, event: ViewEvent::TitleChanged(Some(title)) } if id == icon_view => title == "data-XXX",
+            _ => false,
+        }
+    });
+    println!("URN_REQUEST_DIAGNOSTICS_AND_WEB_STORAGE_CLEAR=PASS");
 
     // Optional local stress workload. It is intentionally opt-in so the
     // basic integration check remains suitable for every development build.
