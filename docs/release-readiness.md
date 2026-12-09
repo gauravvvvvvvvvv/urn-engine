@@ -571,3 +571,60 @@ Check the pinned runner's actual --help and use the same explicit profile, headl
 Trusted document-bound typed autofill mutation, original-response byte ownership and download handoff, actual CSS masking display-list/WebRender integration, origin-aware renderer confinement and site-process isolation, live WebView reparenting and native tab dragging remain unfinished. The local actor transport is source-level upstream adaptation, not an integrated native debugger. Multimedia, actual endurance and matched performance measurements, production installer and publication are not certified. The existing signed-preview installation and update ceremony documentation remain available; no production key or release was created.
 
 **Release decision: NO-GO.** 652 tracked targets are not a completion percentage. Six Python tests passed in this batch; none of the new browser source was compiled or Windows-verified.
+
+
+## Original-fetch mirror and WPT execution provenance — December 10, 2026
+
+No new Windows acceptance was received. Existing Muse acceptance remains independent. Main was not changed.
+
+| Workstream | Implementation | Compiled / tested | Windows verified / release-ready |
+|---|---|---|---|
+| [Original fetch stream](https://github.com/gauravvvvvvvvvv/urn-engine/tree/engineering/original-fetch-stream) | Guarded pinned upstream patch wraps ResourceManager.fetch's actual FetchTaskTarget and mirrors an explicitly preapproved attachment's headers, chunks and validated EOF | Two upstream replacement anchors checked; 2 Python patch installer tests passed; Rust not compiled or run | No / No |
+| [Host original-fetch consumer](https://github.com/gauravvvvvvvvvv/urn/tree/engineering/original-fetch-consumer) | Optional host file worker consumes the new typed channel and delegates to existing DownloadReceiver, including offset validation, cleanup and Windows zone marking | Two Rust synthetic consumer tests written; no compilation or Windows execution | No / No |
+| [WPT shard execution](scripts/run-wpt-shard.py) | Executes one explicit planned shard using mach test-wpt; records source, binary, include, plan, report and log provenance and checks exact reported coverage | 3 Python subprocess fixture tests passed, including complete failure report, missing report coverage, binary mutation and dirty/wrong source rejection | Tooling only / No |
+
+Exact tested Git blobs, verified after commit:
+- upstream/patches/original-fetch-stream/apply.py: ff2177bcc0c91ed306c5d8cbe53739a84ddc21b0 — 2 tests passed.
+- scripts/run-wpt-shard.py: 230ed2f30dfd49639b177b2508a02c85b3faa050 — 3 tests passed.
+
+The original-fetch patch is deliberately experimental. It consumes a one-shot registration matching the exact request ID, pipeline, GET navigation document and URL, rejects redirect/replay, requires status 200 and one attachment Content-Disposition, and sends at most 64 KiB per copied chunk through a bounded nonblocking channel. EOF requires the actual decoded body length and successful response state. Failure or overflow drops the mirror, which prevents the host consumer from publishing without validated EOF. The normal fetch consumer continues to receive the original response: this is a mirror, not attachment diversion or download ownership. No new request is issued. No renderer selects a file path.
+
+The browser feature original-fetch-consumer is off by default. Its host worker must run off the UI thread and requires an already approved destination, exact original-response channel, byte budget and deadline. The trusted navigation registration caller and real native Save As consent have not been implemented. Registration is not authenticated against a confined renderer and must not be exposed to renderer IPC. The receiver is not invoked by normal navigation. The Cargo.lock dependency entry was not regenerated; both source trees require review and integration. Existing browser and engine branches were intentionally not merged. Do not enable this path for real account traffic until security and end-to-end acceptance are complete.
+
+Use a separate pristine checkout of the exact pinned Servo revision for initial patch validation; the installer refuses unexpected source blobs and existing new-file paths, so do not run it against already modified Muse vendor files. Example:
+
+```powershell
+python "<urn-engine>/upstream/patches/original-fetch-stream/apply.py" --self-test
+python "<urn-engine>/upstream/patches/original-fetch-stream/apply.py" --source "<isolated pinned Servo checkout>"
+# Only after successful dry run and review:
+python "<urn-engine>/upstream/patches/original-fetch-stream/apply.py" --source "<isolated pinned Servo checkout>" --apply
+Set-Location "<isolated pinned Servo checkout>"
+cargo test -p servo-net --lib urn_original_stream -- --nocapture
+```
+
+After separately reconciling the patched net source with existing content blocking/response metadata overrides and reviewing the Cargo dependency lock, build the engineering/original-fetch-consumer browser branch and execute:
+
+```powershell
+cargo test -p urn-browser --features original-fetch-consumer original_fetch_consumer -- --nocapture
+```
+
+Expected test names are exact_original_callback_body_and_eof, wrong_identity_missing_attachment_and_overflow_fail_closed, validated_eof_publishes_original_bytes_with_zone_marker, and incomplete_and_malformed_streams_never_publish. These are written tests, not passed runtime results. Actual loopback HTTP attachment, no-refetch verification, approved navigation registration, ownership, cancellation/backpressure, authenticated identity, Windows file publication and zone-marking acceptance remain separate gates.
+
+### WPT shard execution
+
+Use a prepared, committed Servo WPT runner checkout and WPT-compatible executable; not an ordinary GUI executable unless its runner integration is verified. The new runner requires an exact checkout revision and no tracked modifications; it records unchanged input hashes and preserves the original runner log and report. Its fixture tests execute synthetic subprocesses, not Servo. The runner uses the pinned mach test-wpt defaults plus the explicit include and report arguments; match the listing configuration to those defaults. Untracked files, external dependencies and surviving descendant processes after timeout are not fully attested or cleaned by this tool. Review those in the prepared test environment.
+
+```powershell
+python scripts/run-wpt-shard.py --self-test
+python scripts/run-wpt-shard.py --source "<pinned committed runner checkout>" --revision "<runner git HEAD>" --binary "<WPT-compatible exe>" --plan "<plan>/plan.json" --shard 1 --output "<new baseline shard 1 directory>"
+python scripts/run-wpt-shard.py --source "<pinned committed runner checkout>" --revision "<runner git HEAD>" --binary "<WPT-compatible exe>" --plan "<plan>/plan.json" --shard 2 --output "<new baseline shard 2 directory>"
+python scripts/wpt-shards.py aggregate --plan "<plan>/plan.json" --report "<baseline shard 1>/report.json" --report "<baseline shard 2>/report.json" --output "<new baseline aggregate.json>"
+```
+
+Repeat with the matched candidate binary, verify each evidence.json and usable_for_comparison, aggregate candidate reports using the same plan, then compare complete reports. A complete report containing FAIL remains a failure report even if usable_for_comparison is true. No actual WPT browser result or conformance score is claimed.
+
+### Remaining gates
+
+Native debugger frontend, breakpoints and actual pause/resume/step verification; trusted document-bound autofill; original attachment takeover; actual CSS mask display-list/WebRender integration; origin-aware OS-enforced site-process isolation; live WebView reassignment and tab dragging; real WPT results; production installer and publication remain unfinished. Existing release signing work was not changed in this batch.
+
+**Release decision: NO-GO.** 655 tracked acceptance targets, not a completion percentage. Five Python tests passed in this batch. New Rust source is uncompiled and Windows runtime verification remains absent.
