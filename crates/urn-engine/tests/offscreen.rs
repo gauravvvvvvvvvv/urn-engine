@@ -2,7 +2,7 @@
 #![cfg(all(windows, feature = "servo-backend"))]
 
 use std::io::{BufRead, BufReader, Write};
-use std::net::TcpListener;
+use std::net::{TcpListener, TcpStream};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicBool, AtomicUsize, Ordering};
 use std::thread::{self, JoinHandle};
@@ -74,7 +74,7 @@ impl Fixture {
                             <style>body {{ background: rgb(24, 130, 45); }}</style>
                             <script>
                             Promise.allSettled([
-                                fetch("http://localhost:{port}/blocked"),
+                                fetch("http://127.0.0.1:{port}/blocked"),
                                 fetch("/redirect")
                             ]).then(results => {{
                                 document.title = results.every(result => result.status === "rejected")
@@ -110,8 +110,28 @@ impl Fixture {
         }
     }
 
+    /// Establish that the exact denied destination is reachable independently
+    /// of the engine. A DNS or connection failure must not masquerade as blocking.
+    fn verify_denied_endpoint(&self) {
+        use std::io::Read;
+        let mut stream = TcpStream::connect(("127.0.0.1", self.port)).unwrap();
+        stream
+            .set_read_timeout(Some(Duration::from_secs(5)))
+            .unwrap();
+        write!(
+            stream,
+            "GET /blocked HTTP/1.1\r\nHost: 127.0.0.1:{}\r\nConnection: close\r\n\r\n",
+            self.port
+        )
+        .unwrap();
+        let mut response = String::new();
+        stream.read_to_string(&mut response).unwrap();
+        assert!(response.starts_with("HTTP/1.1 200 OK"));
+        assert_eq!(self.denied.swap(0, Ordering::Relaxed), 1);
+    }
+
     fn url(&self, path: &str) -> Url {
-        Url::parse(&format!("http://127.0.0.1:{}{path}", self.port)).unwrap()
+        Url::parse(&format!("http://localhost:{}{path}", self.port)).unwrap()
     }
 }
 
@@ -132,6 +152,16 @@ fn wait_for(session: &mut impl Session, mut check: impl FnMut(Event) -> bool) {
             if let Event::BackendError(error) = &event {
                 panic!("backend error while waiting: {error}");
             }
+            assert!(
+                !matches!(
+                    &event,
+                    Event::View {
+                        event: ViewEvent::Crashed,
+                        ..
+                    }
+                ),
+                "WebView crashed while waiting"
+            );
             matched |= check(event);
         }
         if matched {
@@ -145,8 +175,9 @@ fn wait_for(session: &mut impl Session, mut check: impl FnMut(Event) -> bool) {
 #[test]
 fn real_servo_loads_blocks_paints_and_manages_views() {
     let fixture = Fixture::start();
+    fixture.verify_denied_endpoint();
     let mut policy = RequestPolicy::default();
-    policy.deny_host("localhost").unwrap();
+    policy.deny_host("127.0.0.1").unwrap();
     let viewport = Viewport::new(320, 240, 1.0).unwrap();
     let started = Instant::now();
     let mut session = start_offscreen(EngineConfig { policy, wake: None }, viewport).unwrap();
@@ -157,6 +188,19 @@ fn real_servo_loads_blocks_paints_and_manages_views() {
     let first = views[0];
     session.show(Some(first)).unwrap();
     session.focus(first, true).unwrap();
+    assert!(!session.capabilities().renderer_isolated);
+    assert_eq!(
+        session.navigate(first, &Url::parse("file:///C:/urn-fixture.txt").unwrap()),
+        Err(EngineError::NavigationDenied)
+    );
+    assert_eq!(
+        session.navigate(
+            first,
+            &Url::parse(&format!("http://127.0.0.1:{}/blocked", fixture.port)).unwrap()
+        ),
+        Err(EngineError::NavigationDenied)
+    );
+    assert_eq!(session.stop(first), Err(EngineError::Unsupported));
     let navigation_started = Instant::now();
     session.navigate(first, &fixture.url("/fixture")).unwrap();
     wait_for(&mut session, |event| {
@@ -194,6 +238,10 @@ fn real_servo_loads_blocks_paints_and_manages_views() {
             if id == first && url.path() == "/fixture")
     });
     session.forward(first).unwrap();
+    wait_for(&mut session, |event| {
+        matches!(event, Event::View { id, event: ViewEvent::UrlChanged(url) }
+            if id == first && url.path() == "/second")
+    });
     session.show(Some(views[1])).unwrap();
     assert_eq!(session.present(first), Err(EngineError::HiddenView));
     session
@@ -201,6 +249,27 @@ fn real_servo_loads_blocks_paints_and_manages_views() {
         .unwrap();
     let next = session.navigate(views[1], &fixture.url("/second")).unwrap();
     assert_ne!(navigation, next);
+    wait_for(&mut session, |event| {
+        matches!(event, Event::View { id, event: ViewEvent::TitleChanged(Some(title)) }
+            if id == views[1] && title == "second")
+    });
+    assert_eq!(
+        session.input(
+            first,
+            urn_engine::Input::PointerMoved(urn_engine::Point { x: 0.0, y: 0.0 })
+        ),
+        Err(EngineError::HiddenView)
+    );
+    assert_eq!(
+        session.input(
+            views[1],
+            urn_engine::Input::PointerMoved(urn_engine::Point {
+                x: f32::NAN,
+                y: 0.0
+            })
+        ),
+        Err(EngineError::InvalidInput)
+    );
     for id in views {
         session.destroy_view(id).unwrap();
     }
