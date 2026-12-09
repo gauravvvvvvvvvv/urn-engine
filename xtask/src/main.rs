@@ -168,6 +168,27 @@ fn build_demo(args: impl IntoIterator<Item = OsString>) -> Result<PathBuf, Box<d
     Ok(executable)
 }
 
+fn test_engine(args: impl IntoIterator<Item = OsString>) -> Result<(), Box<dyn Error>> {
+    // Integration test executables live in target/debug/deps, not next to
+    // the staged demo. Include the ANGLE DLL directory in their loader path.
+    let executable = build_demo(std::iter::empty())?;
+    let runtime = executable.parent().ok_or("demo runtime directory missing")?;
+    let current_path = env::var_os("PATH").unwrap_or_default();
+    let search_path = env::join_paths(
+        std::iter::once(runtime.to_path_buf()).chain(env::split_paths(&current_path)),
+    )?;
+    run(cargo(&[
+        "test",
+        "--locked",
+        "-p",
+        "urn-engine",
+        "--features",
+        "servo-backend",
+    ])
+    .env("PATH", search_path)
+    .args(args))
+}
+
 fn package(args: impl IntoIterator<Item = OsString>) -> Result<(), Box<dyn Error>> {
     let demo = build_demo(
         ["--release", "--target=x86_64-pc-windows-msvc"]
@@ -175,11 +196,17 @@ fn package(args: impl IntoIterator<Item = OsString>) -> Result<(), Box<dyn Error
             .map(OsString::from)
             .chain(args),
     )?;
-    let destination = root().join("target").join("preview").join(format!(
-        "urn-engine-{}-windows-x64",
+    let timestamp = std::time::SystemTime::now()
+        .duration_since(std::time::UNIX_EPOCH)?
+        .as_millis();
+    let preview_root = root().join("target").join("preview");
+    fs::create_dir_all(&preview_root)?;
+    let destination = preview_root.join(format!(
+        "urn-engine-{}-windows-x64-{timestamp}",
         env!("CARGO_PKG_VERSION")
     ));
-    fs::create_dir_all(&destination)?;
+    // A new directory prevents stale binaries or evidence from older builds.
+    fs::create_dir(&destination)?;
     let demo_dir = demo
         .parent()
         .ok_or("demo executable has no output directory")?;
@@ -191,6 +218,9 @@ fn package(args: impl IntoIterator<Item = OsString>) -> Result<(), Box<dyn Error
         (root(), "LICENSE"),
         (root(), "THIRD_PARTY_NOTICES.md"),
         (root(), "Cargo.lock"),
+        (root(), "README.md"),
+        (root(), "SECURITY.md"),
+        (&root().join("upstream"), "servo.lock"),
     ] {
         let artifact = destination.join(file);
         fs::copy(directory.join(file), &artifact)?;
@@ -227,12 +257,15 @@ fn execute() -> Result<(), Box<dyn Error>> {
             run(&mut cargo(&["fmt", "--all", "--", "--check"]))?;
             run(&mut cargo(&["clippy", "--locked", "--all-targets", "--", "-D", "warnings"]))
         }
-        Some("test") => run(cargo(&["test", "--locked", "-p", "urn-engine", "--features", "servo-backend"]).args(args)),
+        Some("check-engine") => run(&mut cargo(&[
+            "clippy", "--locked", "--workspace", "--all-targets", "--", "-D", "warnings",
+        ])),
+        Some("test") => test_engine(args),
         Some("wpt") => mach(&["test-wpt", "-d"], args),
         Some("security") => run(cargo(&["run", "--locked", "-p", "urn-engine-sandbox"]).args(args)),
         Some("audit") => run(cargo(&["deny", "check"]).args(args)),
         Some("package") => package(args),
-        _ => Err("usage: cargo xtask <doctor|bootstrap|upstream|baseline|build|demo|check|test|wpt|security|audit|package>".into()),
+        _ => Err("usage: cargo xtask <doctor|bootstrap|upstream|baseline|build|demo|check|check-engine|test|wpt|security|audit|package>".into()),
     }
 }
 
