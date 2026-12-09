@@ -15,6 +15,9 @@ pub struct ResourceId(u64);
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord)]
 pub struct TicketId(u64);
 
+impl ResourceId { pub fn wire_id(self) -> u64 { self.0 } }
+impl TicketId { pub fn wire_id(self) -> u64 { self.0 } }
+
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub struct Rights(u8);
 
