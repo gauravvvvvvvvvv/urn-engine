@@ -78,6 +78,7 @@ impl Fixture {
                 let mut headers = String::new();
                 let mut content_type = "text/html; charset=utf-8";
                 let body = match path {
+                    "/dom-outline" => String::from(r#"<!doctype html><title>DOM outline fixture</title><main><input value="synthetic-secret"><p>synthetic-secret</p></main>"#),
                     "/data-write" => {
                         headers = String::from("Set-Cookie: urn_clear=A; Path=/; Max-Age=3600\r\n");
                         String::from(r#"<!doctype html><title>pending</title><script>localStorage.setItem('urn_clear','A');sessionStorage.setItem('urn_clear','A');document.title='data-'+localStorage.getItem('urn_clear')+sessionStorage.getItem('urn_clear')+(document.cookie.includes('urn_clear=A')?'A':'X');</script>"#)
@@ -573,6 +574,25 @@ fn real_servo_loads_blocks_paints_and_manages_views() {
         }
     });
     println!("URN_REQUEST_DIAGNOSTICS_AND_WEB_STORAGE_CLEAR=PASS");
+    session.navigate(icon_view, &fixture.url("/dom-outline")).unwrap();
+    wait_for(&mut session, "DOM outline fixture", |event| {
+        matches!(event, Event::View { id, event: ViewEvent::TitleChanged(Some(title)) }
+            if id == icon_view && title == "DOM outline fixture")
+    });
+    session.request_dom_outline(icon_view, 42).unwrap();
+    wait_for(&mut session, "DOM outline callback", |event| {
+        match event {
+            Event::View { id, event: ViewEvent::DomOutline { request: 42, result } } if id == icon_view => {
+                let outline = result.unwrap();
+                assert!(outline.lines().any(|line| line.trim() == "main"));
+                assert!(outline.lines().any(|line| line.trim() == "input"));
+                assert!(!outline.contains("synthetic-secret"));
+                true
+            }
+            _ => false,
+        }
+    });
+    println!("URN_DOM_OUTLINE=PASS");
 
     // Optional local stress workload. It is intentionally opt-in so the
     // basic integration check remains suitable for every development build.
