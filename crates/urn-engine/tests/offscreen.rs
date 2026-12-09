@@ -93,6 +93,7 @@ impl Fixture {
                     "/stable-state" => String::from(r#"<!doctype html><title>count-0</title><style>body,html{margin:0;width:100%;height:100%}button{width:100%;height:100%}</style><button onclick="document.title='count-'+(++window.clicks)">Increment</button><script>window.clicks=0</script>"#),
                     "/split-left" => String::from(r#"<!doctype html><title>left pending</title><style>html,body{margin:0;background:rgb(24,130,45)}</style><script>document.title='left-'+(6*7);</script>"#),
                     "/split-right" => String::from(r#"<!doctype html><title>right pending</title><style>html,body{margin:0;background:rgb(44,77,190)}</style><script>document.title='right-'+(6*7);</script>"#),
+                    "/urn-alpha-mask" => include_str!("../../../tests/fixtures/rendering/urn-alpha-mask.html").into(),
                     "/icons" => include_str!("../../../tests/fixtures/rendering/icons.html").into(),
                     "/half.svg" => {
                         content_type = "image/svg+xml";
@@ -590,6 +591,46 @@ fn real_servo_loads_blocks_paints_and_manages_views() {
         let replacement=session.create_offscreen_auxiliary(viewport).unwrap();
         session.destroy_view(replacement).unwrap();
         println!("URN_STABLE_TAB_SURFACES=PASS");
+    }
+
+    // Optional pixel gate for the patched upstream compositor. Never infer
+    // a pass from style parsing, a screenshot callback, or only opaque pixels.
+    if std::env::var_os("URN_ALPHA_MASK_TEST").is_some() {
+        session.resize(icon_view, viewport).unwrap();
+        session.navigate(icon_view, &fixture.url("/urn-alpha-mask")).unwrap();
+        wait_for(&mut session, "alpha mask document", |event| {
+            matches!(event, Event::View { id, event: ViewEvent::TitleChanged(Some(title)) }
+                if id == icon_view && title == "URN isolated PNG alpha mask acceptance")
+        });
+        let deadline = Instant::now() + Duration::from_secs(30);
+        let mut last = None;
+        loop {
+            session.present(icon_view).unwrap();
+            session.request_screenshot(icon_view).unwrap();
+            let mut passed = false;
+            wait_for(&mut session, "alpha mask capture", |event| {
+                let Event::View { id, event: ViewEvent::Screenshot(result) } = event else { return false; };
+                if id != icon_view { return false; }
+                let image = result.unwrap();
+                assert_eq!((image.width, image.height), (320, 240));
+                let pixel = |x: u32, y: u32| {
+                    let i = ((y * image.width + x) * 4) as usize;
+                    <[u8; 4]>::try_from(&image.rgba[i..i+4]).unwrap()
+                };
+                let observed = [pixel(20, 30), pixel(60, 30), pixel(100, 30),
+                                pixel(60, 90), pixel(60, 150)];
+                let expected: [[u8; 4]; 5] = [[255,255,255,255], [255,127,127,255],
+                    [255,0,0,255], [255,0,0,255], [255,255,255,255]];
+                passed = observed.iter().zip(expected.iter()).all(|(actual, target)|
+                    actual.iter().zip(target.iter()).all(|(a,b)| a.abs_diff(*b) <= 2));
+                last = Some(observed);
+                true
+            });
+            if passed { break; }
+            assert!(Instant::now() < deadline, "alpha mask pixel mismatch: {last:?}");
+            thread::sleep(Duration::from_millis(100));
+        }
+        println!("URN_WEBRENDER_ALPHA_MASK_GROUP=PASS");
     }
 
     session.observe_requests(true).unwrap();
