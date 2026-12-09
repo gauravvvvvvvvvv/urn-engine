@@ -10,9 +10,12 @@ servo-multiprocess = ["servo-backend", "servo/multiprocess"]
 brave-content-blocking = ["servo-backend", "dep:servo_net"]
 # Requires the response-metadata patch on the existing servo-net override.
 response-metadata = ["brave-content-blocking"]
+# Requires exact reviewed Servo and servo-devtools local overrides.
+local-debugger = ["servo-backend", "servo/devtools", "dep:serde_json"]
 servo-backend = ["dep:dpi", "dep:euclid", "dep:raw-window-handle", "dep:servo"]
 
 [dependencies]
+serde_json = { version = "1", optional = true }
 keyboard-types = "0.8.3"
 url = "2.5.9"
 dpi = { version = "0.1.2", optional = true }
