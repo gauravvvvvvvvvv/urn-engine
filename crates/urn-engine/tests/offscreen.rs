@@ -78,6 +78,8 @@ impl Fixture {
                 let mut headers = String::new();
                 let mut content_type = "text/html; charset=utf-8";
                 let body = match path {
+                    "/split-left" => String::from(r#"<!doctype html><title>left pending</title><style>html,body{margin:0;background:rgb(24,130,45)}</style><script>document.title='left-'+(6*7);</script>"#),
+                    "/split-right" => String::from(r#"<!doctype html><title>right pending</title><style>html,body{margin:0;background:rgb(44,77,190)}</style><script>document.title='right-'+(6*7);</script>"#),
                     "/icons" => include_str!("../../../tests/fixtures/rendering/icons.html").into(),
                     "/half.svg" => {
                         content_type = "image/svg+xml";
@@ -477,6 +479,62 @@ fn real_servo_loads_blocks_paints_and_manages_views() {
         );
         true
     });
+
+    // Two genuinely separate software rendering contexts must show live,
+    // independently sized views simultaneously. A static screenshot in a
+    // host pane would not satisfy these checks.
+    let right_size = Viewport::new(180, 120, 1.0).unwrap();
+    let right = session.create_offscreen_auxiliary(right_size).unwrap();
+    assert_ne!(right, icon_view);
+    assert_eq!(session.present(right), Err(EngineError::HiddenView));
+    assert!(session.create_offscreen_auxiliary(right_size).is_err());
+    assert_eq!(session.show(Some(right)), Err(EngineError::InvalidView(right)));
+    session.resize(icon_view, viewport).unwrap();
+    session.show_auxiliary(right, true).unwrap();
+    session.navigate(icon_view, &fixture.url("/split-left")).unwrap();
+    session.navigate(right, &fixture.url("/split-right")).unwrap();
+    let mut left_ready = false;
+    let mut right_ready = false;
+    wait_for(&mut session, "two independently loaded views", |event| {
+        if let Event::View { id, event: ViewEvent::TitleChanged(Some(title)) } = event {
+            left_ready |= id == icon_view && title == "left-42";
+            right_ready |= id == right && title == "right-42";
+        }
+        left_ready && right_ready
+    });
+    session.focus(right, true).unwrap();
+    session.focus(icon_view, true).unwrap();
+    session.present(icon_view).unwrap();
+    session.present(right).unwrap();
+    session.request_screenshot(icon_view).unwrap();
+    session.request_screenshot(right).unwrap();
+    let mut left_painted = false;
+    let mut right_painted = false;
+    wait_for(&mut session, "independent surface dimensions and pixels", |event| {
+        if let Event::View { id, event: ViewEvent::Screenshot(result) } = event {
+            let (size, expected) = if id == icon_view {
+                (viewport, [24, 130, 45, 255])
+            } else if id == right {
+                (right_size, [44, 77, 190, 255])
+            } else { return false; };
+            let image = result.unwrap();
+            assert_eq!((image.width, image.height), (size.width(), size.height()));
+            let offset = ((image.height / 2 * image.width + image.width / 2) * 4) as usize;
+            assert_eq!(&image.rgba[offset..offset+4], &expected);
+            left_painted |= id == icon_view;
+            right_painted |= id == right;
+        }
+        left_painted && right_painted
+    });
+    session.show_auxiliary(right, false).unwrap();
+    assert_eq!(session.present(right), Err(EngineError::HiddenView));
+    session.present(icon_view).unwrap();
+    session.show_auxiliary(right, true).unwrap();
+    session.present(right).unwrap();
+    session.destroy_view(right).unwrap();
+    assert_eq!(session.present(right), Err(EngineError::InvalidView(right)));
+    session.present(icon_view).unwrap();
+    println!("URN_AUXILIARY_SURFACES=PASS");
 
     // Optional local stress workload. It is intentionally opt-in so the
     // basic integration check remains suitable for every development build.
