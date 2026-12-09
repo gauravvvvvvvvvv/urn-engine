@@ -12,7 +12,7 @@ use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use servo::{EventLoopWaker, RenderingContext, Servo, ServoBuilder, WebView, WebViewBuilder};
 
 use crate::{
-    Capabilities, EngineConfig, EngineError, Event, Input, MouseButton, NavigationId,
+    Capabilities, Cursor, EngineConfig, EngineError, Event, Input, MouseButton, NavigationId,
     NavigationState, Point, RequestPolicy, Screenshot, Session, Url, ViewEvent, ViewId, Viewport,
 };
 
@@ -430,6 +430,46 @@ impl servo::WebViewDelegate for ViewDelegate {
 
     fn notify_page_title_changed(&self, _: WebView, title: Option<String>) {
         self.emit(ViewEvent::TitleChanged(title));
+    }
+
+    fn notify_cursor_changed(&self, _: WebView, cursor: servo::Cursor) {
+        self.emit(ViewEvent::CursorChanged(match cursor {
+            servo::Cursor::Default => Cursor::Default,
+            servo::Cursor::Pointer => Cursor::Pointer,
+            servo::Cursor::ContextMenu => Cursor::ContextMenu,
+            servo::Cursor::Help => Cursor::Help,
+            servo::Cursor::Progress => Cursor::Progress,
+            servo::Cursor::Wait => Cursor::Wait,
+            servo::Cursor::Cell => Cursor::Cell,
+            servo::Cursor::Crosshair => Cursor::Crosshair,
+            servo::Cursor::Text => Cursor::Text,
+            servo::Cursor::VerticalText => Cursor::VerticalText,
+            servo::Cursor::Alias => Cursor::Alias,
+            servo::Cursor::Copy => Cursor::Copy,
+            servo::Cursor::Move => Cursor::Move,
+            servo::Cursor::NoDrop => Cursor::NoDrop,
+            servo::Cursor::NotAllowed => Cursor::NotAllowed,
+            servo::Cursor::Grab => Cursor::Grab,
+            servo::Cursor::Grabbing => Cursor::Grabbing,
+            servo::Cursor::EResize => Cursor::EResize,
+            servo::Cursor::NResize => Cursor::NResize,
+            servo::Cursor::NeResize => Cursor::NeResize,
+            servo::Cursor::NwResize => Cursor::NwResize,
+            servo::Cursor::SResize => Cursor::SResize,
+            servo::Cursor::SeResize => Cursor::SeResize,
+            servo::Cursor::SwResize => Cursor::SwResize,
+            servo::Cursor::WResize => Cursor::WResize,
+            servo::Cursor::EwResize => Cursor::EwResize,
+            servo::Cursor::NsResize => Cursor::NsResize,
+            servo::Cursor::NeswResize => Cursor::NeswResize,
+            servo::Cursor::NwseResize => Cursor::NwseResize,
+            servo::Cursor::ColResize => Cursor::ColResize,
+            servo::Cursor::RowResize => Cursor::RowResize,
+            servo::Cursor::AllScroll => Cursor::AllScroll,
+            servo::Cursor::ZoomIn => Cursor::ZoomIn,
+            servo::Cursor::ZoomOut => Cursor::ZoomOut,
+            servo::Cursor::None => Cursor::None,
+        }));
     }
 
     fn notify_favicon_changed(&self, _: WebView) {
