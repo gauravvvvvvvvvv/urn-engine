@@ -928,3 +928,23 @@ cargo test -p servo-script --lib urn_fill_policy_tests -- --nocapture
 cargo test -p servo --test context_menu urn_synthetic_fill -- --nocapture
 ```
 Use the existing prepared Windows toolchain. No new browser or Rust test was executed. **Release decision: NO-GO.** 670 tracked targets, not a completion percentage. Across the mask and autofill transport batches six Python tests passed; zero actual rendering or native autofill tests passed. Both main branches unchanged.
+
+
+## Exact requested-origin allocation experiment — December 10, 2026
+
+Branch [engineering/requested-origin-allocation](https://github.com/gauravvvvvvvvvv/urn-engine/tree/engineering/requested-origin-allocation), commits 9b0f420cf23f0158996e40674d2a3d101001c62a and 3831863665876e87e32dfab8fe0b525951b55187. Combined exact-source patch preserves the profile-aware loop partition and changes the actual constellation new-pipeline reuse map to a typed key. Default build retains registered-domain reuse; opt-in build uses exact HTTP(S) requested origin (scheme, host, normalized port) and private/public profile class. Non-network URL-derived keys are not shared in strict mode; existing about:blank/srcdoc inherited creator/parent logic remains subject to the existing private-class check. The opt-in build rejects document.domain relaxation. Unit tests cover requested-origin key equality and inequality and legacy site reuse. Existing EventLoop::spawn creates a content process only in multiprocess mode; this patch does not itself impose any OS token or AppContainer restriction.
+
+Three pinned upstream file identities and 23 sequential replacement anchors verified. Three synthetic installer tests executed and passed; committed installer blob 9851212040f4b10ebaddc97ff012a7f2c6ee39c8 matched the executed file. Rust unit tests written, not executed. The patch does NOT lock the committed origin: SetFinalUrl presently updates pipeline URL without migration after redirects. Cross-origin redirect migration/denial before document delivery, inherited and opaque origin semantics, frame and worker allocation, process identity and handle authority, process limits, renderer token/AppContainer confinement and OS evidence remain blockers. Do not enable this experiment for general browsing or credential delivery. It is a source-level change to initial allocation, not a security boundary.
+
+Use a separate pristine pinned Servo checkout; combined patch includes profile-loop changes, so do not apply both to the same checkout:
+```powershell
+python "<urn-engine>/upstream/patches/requested-origin-allocation/apply.py" --self-test
+python "<urn-engine>/upstream/patches/requested-origin-allocation/apply.py" --source "<pristine pinned Servo checkout>"
+python "<urn-engine>/upstream/patches/requested-origin-allocation/apply.py" --source "<pristine pinned Servo checkout>" --apply
+Set-Location "<pristine pinned Servo checkout>"
+$env:URN_EXPERIMENTAL_ORIGIN_ALLOCATION = "1"
+cargo check -p servo-constellation -p servo-script
+cargo test -p servo-constellation urn_origin_allocation_tests -- --nocapture
+Remove-Item Env:URN_EXPERIMENTAL_ORIGIN_ALLOCATION
+```
+Package and feature resolution must be checked against the prepared pinned workspace. Rebuild both script and constellation consistently; the flag is compile-time. Do not treat the key tests as process-isolation tests. **Release decision: NO-GO.** 671 tracked targets, not a completion percentage. Across this continuation nine synthetic Python patch-installer tests passed; zero new Rust/native/browser tests were executed. No main branch changed.
