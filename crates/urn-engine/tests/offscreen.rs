@@ -93,6 +93,11 @@ impl Fixture {
                     "/stable-state" => String::from(r#"<!doctype html><title>count-0</title><style>body,html{margin:0;width:100%;height:100%}button{width:100%;height:100%}</style><button onclick="document.title='count-'+(++window.clicks)">Increment</button><script>window.clicks=0</script>"#),
                     "/split-left" => String::from(r#"<!doctype html><title>left pending</title><style>html,body{margin:0;background:rgb(24,130,45)}</style><script>document.title='left-'+(6*7);</script>"#),
                     "/split-right" => String::from(r#"<!doctype html><title>right pending</title><style>html,body{margin:0;background:rgb(44,77,190)}</style><script>document.title='right-'+(6*7);</script>"#),
+                    "/urn-inspector-document" => String::from(r#"<!doctype html><title>inspector pending</title><script src="/urn-inspector-script.js?token=synthetic"></script>"#),
+                    "/urn-inspector-script.js?token=synthetic" => {
+                        content_type = "text/javascript";
+                        String::from("document.title = 'inspector ready';")
+                    }
                     "/urn-alpha-mask" => include_str!("../../../tests/fixtures/rendering/urn-alpha-mask.html").into(),
                     "/urn-mask-geometry" => include_str!("../../../tests/fixtures/rendering/urn-mask-geometry.html").into(),
                     "/icons" => include_str!("../../../tests/fixtures/rendering/icons.html").into(),
@@ -318,6 +323,8 @@ fn real_servo_loads_blocks_paints_and_manages_views() {
     let mut session = start_offscreen(
         EngineConfig {
             policy,
+            #[cfg(feature = "local-debugger")]
+            document_inspector_confirmed: std::env::var_os("URN_DOCUMENT_INSPECTOR_TEST").is_some(),
             independent_surface_limit: if std::env::var_os("URN_STABLE_SURFACE_TEST").is_some() { Some(3) } else { None },
             ..Default::default()
         },
@@ -555,6 +562,44 @@ fn real_servo_loads_blocks_paints_and_manages_views() {
         }
         left_painted && right_painted
     });
+    #[cfg(feature = "local-debugger")]
+    if std::env::var_os("URN_DOCUMENT_INSPECTOR_TEST").is_some() {
+        session.navigate(right, &fixture.url("/urn-inspector-document")).unwrap();
+        wait_for(&mut session, "inspector document loaded", |event| {
+            matches!(event, Event::View { id, event: ViewEvent::LoadState(urn_engine::NavigationState::Complete) } if id == right)
+        });
+        // A commit notification can reach the actor registry after the
+        // host's load-complete callback. Bound all retries by a deadline.
+        let deadline = Instant::now() + Duration::from_secs(20);
+        let expected = fixture.url("/urn-inspector-script.js").to_string();
+        loop {
+            assert!(Instant::now() < deadline, "visible auxiliary source binding not observed");
+            session.poll();
+            if !session.document_sources_pending() {
+                session.document_sources_request(right).unwrap();
+            }
+            if let Ok(Some(result)) = session.document_sources_poll() {
+                assert_eq!(result.view, right);
+                if result.sources.contains(&expected) {
+                    assert!(!result.sources.iter().any(|url| url.contains("token=")));
+                    break;
+                }
+            }
+            thread::sleep(Duration::from_millis(20));
+        }
+        session.document_sources_request(right).unwrap();
+        session.show_auxiliary(right, false).unwrap();
+        let deadline = Instant::now() + Duration::from_secs(7);
+        while session.document_sources_pending() {
+            assert!(Instant::now() < deadline, "hidden auxiliary inspector request did not drain");
+            session.poll();
+            assert!(!matches!(session.document_sources_poll(), Ok(Some(_))));
+            thread::sleep(Duration::from_millis(20));
+        }
+        assert_eq!(session.document_sources_request(right), Err(EngineError::HiddenView));
+        session.show_auxiliary(right, true).unwrap();
+        println!("URN_AUXILIARY_DOCUMENT_INSPECTOR=PASS");
+    }
     session.show_auxiliary(right, false).unwrap();
     assert_eq!(session.present(right), Err(EngineError::HiddenView));
     session.present(icon_view).unwrap();
