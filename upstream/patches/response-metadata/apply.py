@@ -39,7 +39,13 @@ def apply(root, manifest, write=False):
     if path.is_symlink() or not path.is_file():
         raise ValueError('expected regular vendor source')
     before = path.read_bytes()
-    after = transform(before.decode('utf-8'), manifest['replacements']).encode('utf-8')
+    canonical = before.replace(b'\r\n', b'\n')
+    crlf = canonical != before
+    if b'\r' in canonical or (crlf and canonical.replace(b'\n', b'\r\n') != before):
+        raise ValueError('mixed or unsupported vendor line endings')
+    after = transform(canonical.decode('utf-8'), manifest['replacements']).encode('utf-8')
+    if crlf:
+        after = after.replace(b'\n', b'\r\n')
     print('Before SHA256:', hashlib.sha256(before).hexdigest())
     print('After SHA256:', hashlib.sha256(after).hexdigest())
     if not write:

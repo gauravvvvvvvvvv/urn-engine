@@ -29,9 +29,11 @@ def checked_path(root, rel):
     return path
 
 
-def checked_read(root, rel, sha):
+def checked_read(root, rel, sha, *, checkout_input=False):
     path = checked_path(root, rel)
     data = path.read_bytes()
+    if checkout_input:
+        data = data.replace(b'\r\n', b'\n')
     if blob(data) != sha:
         raise ValueError('unexpected Git blob: ' + rel)
     if not data.endswith(b'\n') or b'\r\n' in data:
@@ -75,7 +77,7 @@ def build_patch(engine, source, plan):
     # Existing reviewed content-blocking and sandbox source edits are retained.
     for overlay in plan['overlays']:
         rel = overlay['path']
-        data = checked_read(engine, overlay['vendor'], overlay['vendor_blob'])
+        data = checked_read(engine, overlay['vendor'], overlay['vendor_blob'], checkout_input=True)
         if overlay['upstream_blob'] is None:
             new_file(rel, data)
         else:
@@ -85,7 +87,7 @@ def build_patch(engine, source, plan):
             outputs[rel] = data
 
     for entry in plan['manifests']:
-        manifest = json.loads(checked_read(engine, entry['path'], entry['blob']))
+        manifest = json.loads(checked_read(engine, entry['path'], entry['blob'], checkout_input=True))
         if manifest['revision'] != PIN:
             raise ValueError('manifest revision mismatch')
         for spec in manifest.get('files', [manifest]):
@@ -99,7 +101,14 @@ def build_patch(engine, source, plan):
             new_file(normalize(spec, manifest), spec['content'])
 
     for spec in plan['cargo']:
-        replacements = [[a, b.replace('@URN_SANDBOX_PATH@', Path(os.path.relpath(engine / 'crates/urn-engine-sandbox', source / 'components/constellation')).as_posix())] for a, b in spec['replacements']]
+        sandbox = engine / 'crates/urn-engine-sandbox'
+        try:
+            sandbox = Path(os.path.relpath(sandbox, source / 'components/constellation'))
+        except ValueError:
+            # Windows paths on separate drives have no relative representation.
+            pass
+        replacements = [[a, b.replace('@URN_SANDBOX_PATH@', sandbox.as_posix())]
+                        for a, b in spec['replacements']]
         edit(spec['path'], spec['upstream_blob'], replacements)
 
     parts = []
@@ -113,11 +122,12 @@ def build_patch(engine, source, plan):
 
 def apply(engine, source, plan, write=False):
     diff, count = build_patch(engine, source, plan)
-    subprocess.run(['git', 'apply', '--check', '-'], cwd=source, input=diff, check=True)
+    git = ['git', '-c', 'core.autocrlf=false', 'apply']
+    subprocess.run(git + ['--check', '-'], cwd=source, input=diff, check=True)
     if write:
         if build_patch(engine, source, plan) != (diff, count):
             raise ValueError('source changed after preflight')
-        subprocess.run(['git', 'apply', '-'], cwd=source, input=diff, check=True)
+        subprocess.run(git + ['-'], cwd=source, input=diff, check=True)
     return hashlib.sha256(diff).hexdigest(), count
 
 

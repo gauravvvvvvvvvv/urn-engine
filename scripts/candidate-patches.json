@@ -64,17 +64,30 @@
     {
       "path": "components/constellation/process_manager.rs",
       "vendor": "upstream/vendor/servo-constellation-0.8.0/process_manager.rs",
-      "vendor_blob": "f787eea31dfd765b768118c9985b306ee4526579",
+      "vendor_blob": "12748724ff4d7247d3a42d0cf06158eb1f2f2aeb",
       "upstream_blob": "0701d08243db2e286ac6d67220b32db5fd7c1e61"
     },
     {
       "path": "components/constellation/sandboxing.rs",
       "vendor": "upstream/vendor/servo-constellation-0.8.0/sandboxing.rs",
-      "vendor_blob": "abf8a0eb45ce60baca3bfa9c9b347ff4eef259a2",
+      "vendor_blob": "e288ba6c633fd5da57d76606e09c04f73ffa29b0",
       "upstream_blob": "1dc7ccbf14acfce4e83d82793d4f45bbe375d0e8"
+    },
+    {
+      "path": "components/storage/storage_thread.rs",
+      "vendor": "upstream/vendor/servo-storage-0.8.0/storage_thread.rs",
+      "vendor_blob": "69454ca658d981b57f76b7f00e151a8403088299",
+      "upstream_blob": "7aaec6ad4d08f661c3d569f9cbf9d0425e8cc205"
     }
   ],
   "cargo": [
+    {
+      "path": "components/storage/Cargo.toml",
+      "upstream_blob": "2eb40cfca7145fd4806345d2e4ed72778d9ecf31",
+      "replacements": [
+        ["[dependencies]\n", "[features]\nurn-profile-isolation = []\n\n[dependencies]\n"]
+      ]
+    },
     {
       "path": "components/net/Cargo.toml",
       "upstream_blob": "9acc21eae5259900f70fffc12f6ab1501de763f6",
