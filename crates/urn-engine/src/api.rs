@@ -393,9 +393,9 @@ pub struct DocumentSources {
 #[cfg(all(windows, feature = "owned-download"))]
 pub enum AutoDownloadEvent {
     Idle,
-    Receiving { received: u64 },
-    Ready { source: Url, bytes: Vec<u8> },
-    Failed,
+    Receiving { view: Option<ViewId>, source: Url, received: u64 },
+    Ready { view: Option<ViewId>, source: Url, bytes: Vec<u8> },
+    Failed { view: Option<ViewId>, source: Option<Url> },
 }
 
 /// Bounded projection of Servo's actual joint session history. URL-only:
