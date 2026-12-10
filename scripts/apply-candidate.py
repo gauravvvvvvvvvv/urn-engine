@@ -51,12 +51,12 @@ def normalize(spec, manifest):
 def build_patch(engine, source, plan):
     if plan['revision'] != PIN:
         raise ValueError('unexpected revision')
-    originals, outputs, patched = {}, {}, set()
+    originals, outputs, manifest_ranges = {}, {}, {}
 
     def load(rel, sha):
         if rel not in originals:
             originals[rel] = checked_read(source, rel, sha)
-        elif blob(originals[rel].encode()) != sha:
+        elif originals[rel] is None or blob(originals[rel].encode()) != sha:
             raise ValueError('incompatible original blob: ' + rel)
         return outputs.get(rel, originals[rel])
 
@@ -73,6 +73,29 @@ def build_patch(engine, source, plan):
                 raise ValueError('ambiguous or missing anchor: ' + rel)
             data = data.replace(anchor, replacement, 1)
         outputs[rel] = data
+
+    def edit_manifest(rel, sha, replacements):
+        before = load(rel, sha)
+        original = originals[rel]
+        ranges = manifest_ranges.setdefault(rel, [])
+        additions = []
+        for anchor, _ in replacements:
+            if not anchor:
+                raise ValueError('empty manifest anchor: ' + rel)
+            if original.count(anchor) != 1:
+                # A reviewed manifest can refer to text created by an earlier
+                # replacement within itself. It cannot borrow another's edits.
+                if anchor in before:
+                    raise ValueError('manifest anchor does not uniquely match the pinned blob: ' + rel)
+                continue
+            start = original.index(anchor)
+            end = start + len(anchor)
+            if any(start < previous_end and previous_start < end
+                   for previous_start, previous_end in ranges):
+                raise ValueError('overlapping selected manifest anchors: ' + rel)
+            additions.append((start, end))
+        edit(rel, sha, replacements)
+        ranges.extend(additions)
 
     # Existing reviewed content-blocking and sandbox source edits are retained.
     for overlay in plan['overlays']:
@@ -92,10 +115,7 @@ def build_patch(engine, source, plan):
             raise ValueError('manifest revision mismatch')
         for spec in manifest.get('files', [manifest]):
             rel = normalize(spec, manifest)
-            if rel in patched:
-                raise ValueError('overlapping selected manifests: ' + rel)
-            patched.add(rel)
-            edit(rel, spec['upstream_blob'], spec['replacements'])
+            edit_manifest(rel, spec['upstream_blob'], spec['replacements'])
         if 'new_file' in manifest:
             spec = manifest['new_file']
             new_file(normalize(spec, manifest), spec['content'])
@@ -166,6 +186,24 @@ class Tests(unittest.TestCase):
             (s / 'components/net/added.rs').write_bytes(b'collision\n')
             with self.assertRaises(ValueError): apply(e, s, p, True)
             self.assertEqual((s / 'components/net/lib.rs').read_bytes(), b'old\n')
+
+    def test_disjoint_manifests_on_same_blob_compose(self):
+        with tempfile.TemporaryDirectory() as d:
+            e, s, p = self.fixture(Path(d))
+            path = s / 'components/net/lib.rs'
+            original = b'old\nsecond\n'
+            path.write_bytes(original)
+            p['overlays'].clear()
+            p['manifests'].clear()
+            for index, (anchor, replacement) in enumerate([('old', 'new'), ('second', 'last')]):
+                manifest = dict(revision=PIN, path='lib.rs', upstream_blob=blob(original),
+                                replacements=[[anchor, replacement]])
+                name = f'manifest-{index}.json'
+                encoded = (json.dumps(manifest) + '\n').encode()
+                (e / name).write_bytes(encoded)
+                p['manifests'].append(dict(path=name, blob=blob(encoded)))
+            apply(e, s, p, True)
+            self.assertEqual(path.read_bytes(), b'new\nlast\n')
 
     def test_modified_vendor_and_unsafe_path_rejected(self):
         with tempfile.TemporaryDirectory() as d:
