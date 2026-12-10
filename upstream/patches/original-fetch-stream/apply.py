@@ -50,10 +50,11 @@ def patch_text(root, manifest):
 
 def apply(root, manifest, write=False):
     diff=patch_text(root,manifest)
-    subprocess.run(['git','apply','--check','-'],input=diff,cwd=root,check=True)
+    git=['git','-c','core.autocrlf=false','apply']
+    subprocess.run(git+['--check','-'],input=diff,cwd=root,check=True)
     if write:
         if patch_text(root,manifest)!=diff: raise ValueError('source changed after preflight')
-        subprocess.run(['git','apply','-'],input=diff,cwd=root,check=True)
+        subprocess.run(git+['-'],input=diff,cwd=root,check=True)
     return hashlib.sha256(diff).hexdigest()
 
 
