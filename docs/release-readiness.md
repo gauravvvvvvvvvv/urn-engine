@@ -1118,3 +1118,47 @@ Browser integration [engineering/consolidation-candidate](https://github.com/gau
 Evidence: ran six actual local Python installer suites (17/17 passed) against exact Git blob identities in engine candidate 9eadd00: local-actor-transport 2bde7ec4eae4b6cd778db6fa23122fed1026b95a (3), original-fetch-stream ff2177bcc0c91ed306c5d8cbe53739a84ddc21b0 (2), synthetic-autofill-transport 09a9d2df69a05f5c1b8a8e80a94773eb96263062 (3), host-download-api 218e6d1e0183c563e46ef22dcc27ec2af46331af (3), webrender-alpha-mask 42bb6bc0574409b3f3ac3d75b995cf10e5246786 (3), navigation-origin-guard cc48553731411c5f191064a986a37c002f6a6bd1 (3). These tests do not exercise the actual merged upstream Rust patches or dependency resolution. Local git ls-remote failed DNS resolution; cargo/rustc unavailable. No native/WPT execution.
 
 The browser inspector integration has not yet been merged; engine.lock still points to the earlier minimum revision. Do not use these branches as a unified release build without reconciling the remaining browser source and dependency overrides. Keep real vault delivery disabled until confinement and trusted credential transport are proven. Actual automatic attachment takeover, document-scoped execution controls and bounded disconnect recovery, external/repeated/multilayer masks, OS-enforced site isolation, lazy retained split restoration, native evidence, WPT, distribution and signing remain outstanding. **NO-GO.** 683 tracked targets; five published merge commits plus audit; no main changes.
+
+
+## Batches 105–107 — integrated browser, combined Servo source preparation and lazy retained tabs
+
+Engine candidate [62c703b](https://github.com/gauravvvvvvvvvv/urn-engine/commit/62c703bc7c48e8577f279db0e63b34be10b73e53), browser candidate [c32df38](https://github.com/gauravvvvvvvvvv/urn/commit/c32df383c4441b9762b65d8d9be246b39477cf5b). Browser merge 645e92d88dc2c232cdc795e5fb7e04eea35b326e integrates document-source-inspector 86575a4 with the previous browser candidate 3236479. All 36 resulting leaf entries and ordered parents verified. Conflicts in Cargo.toml, toolbar.rs, windows.rs and engine.lock reconciled. Preserve command IDs 43/44/45 and existing live subclass proxy. Adapt inspector polling to ActiveEventLoop; retain native confirmation, no persistent site/session/library mode, and no multiprocess debugging. Browser minimum engine revision updated to 62c703bc7c48e8577f279db0e63b34be10b73e53.
+
+Engine candidate adds scripts/apply-candidate.py (b46ccbf), scripts/candidate-patches.json (11df367) and scripts/candidate-cargo.py (9aa1ada). Select seven manifests (host-download-api, local-actor-transport, navigation-origin-guard, original-fetch-stream, response-metadata, synthetic-autofill-transport, webrender-alpha-mask). Do not apply superseded profile-loop-boundary, requested-origin-allocation or document-bound-autofill separately. Source composition retains the existing reviewed vendored net content-blocking and constellation process/sandbox Rust edits, then applies selected replacements. Three Cargo anchors add the content-blocking feature and sandbox path dependency to the pinned Servo workspace manifests. The complete plan comprises 28 modified upstream files plus 2 new files (30 paths). It verifies exact Git blobs, relative paths, duplicate targets, new-file collisions and all replacements before submitting one Git diff to git apply --check; apply rechecks inputs. No mutation of the existing engine vendor source or user working trees. Candidate-cargo.py generates a new external Cargo configuration from pinned workspace dependency declarations and checks a full Cargo metadata graph for one local resolved identity per Servo package (including shared traits), rejecting registry copies, duplicate identities and missing required packages. Does not itself run Cargo. Preserve/reconcile the previously guarded IPC override; storage profile override is not covered by this combined plan. Do not enable persistent-profile until its source and dependency reconciliation is complete.
+
+Local evidence in this continuation: six actual Python tests (three per new script) passed. Exact Git blobs of executed scripts match ebb3849681d80635344f22a2dff6882fd23cc4fe and f2c2fdd2f34abb7bf97fdba12d55400bb6ce0fe7. Tests cover overlay preservation and new-file application, duplicate/collision rejection without source modification, changed vendor and unsafe path rejection, config rendering and local identity acceptance, duplicate/registry/missing package rejection and escaped source paths. Connector checks read back all 89 replacement anchors across the 22 selected source files at the pinned revision, including applying the net/lib and resource_thread anchors after their existing vendor overlays, checked all seven overlay hashes and corresponding existing upstream hashes, and checked three Cargo anchors. This is source/fixture evidence, NOT a full real-checkout git apply, Rust compilation, or actual Cargo graph verification. Local direct clone still fails DNS and cargo/rustc are absent.
+
+Engine commits 83f9f0e and 62c703b adapt document inspection to explicitly selected visible auxiliary painters and cancel on hide. Host still controls active-tab selection and clears results on role changes; this does not expose generic execution commands. Optional offscreen test exercises visible auxiliary source enumeration/redaction and stale cancellation. Browser commits 2ff89d6 and 8af6f17 allow explicit drop of a lazy restored same-workspace tab into secondary pane, start its saved URL once, prevent initial blank URL from replacing the saved address and collapse borrowed split on workspace change. If immediate navigation errors, hide new surface and retain prior role; if old-role release fails after accepted navigation, do not reset lazy flag or replay request. Native acceptance extends the staged browser verifier to assert one initial request, original HWND retained after close/select, unchanged primary selection and membership. Both native tests written but not executed.
+
+### Combined acceptance commands (separate clean checkout; same drive; Python 3.11+; prepared Windows toolchain)
+
+```powershell
+# Set to absolute paths for the exact engineering candidates above and a separate
+# pristine Servo checkout at 4e136d8ef31b7c4748fbfac606ca463f3efd7537.
+$engine = "<urn-engine>"
+$browser = "<urn>"
+$servo = "<pristine Servo checkout>"
+$cfg = "<new absolute path>/urn-candidate-config.toml"
+python "$engine/scripts/apply-candidate.py" --self-test
+python "$engine/scripts/candidate-cargo.py" --self-test
+python "$engine/scripts/apply-candidate.py" --source $servo
+python "$engine/scripts/apply-candidate.py" --source $servo --apply
+python "$engine/scripts/candidate-cargo.py" --source $servo --config $cfg
+# Inspect git diff on the separate Servo checkout. Verify existing guarded
+# ipc-channel override is installed and selected; do not overwrite local patches.
+Set-Location $browser
+cargo --config $cfg metadata --format-version 1 --features local-debugger,owned-download,response-metadata | Out-File -Encoding utf8 candidate-metadata.json
+python "$engine/scripts/candidate-cargo.py" --source $servo --metadata candidate-metadata.json
+# Inspect any Cargo.lock delta. Only proceed if the graph and IPC checks pass.
+cargo --config $cfg check -p urn-browser --features local-debugger,owned-download,response-metadata
+cargo --config $cfg test -p urn-browser --features local-debugger,owned-download,response-metadata
+Set-Location $engine
+$env:URN_DOCUMENT_INSPECTOR_TEST="1"
+cargo --config $cfg test -p urn-engine --features servo-backend,local-debugger,owned-download,response-metadata --test offscreen -- --nocapture --test-threads=1
+Remove-Item Env:URN_DOCUMENT_INSPECTOR_TEST
+# After successful native build/staging, run the actual staged browser verifier.
+Set-Location $browser
+python scripts/verify-native-browser.py --exe "<staged-preview>/urn-browser.exe" --stable-tabs
+```
+
+Native expected markers URN_AUXILIARY_DOCUMENT_INSPECTOR=PASS and stable_normal_host_lazy_split_restoration_once have not been observed. Also run previously documented individual native, security, graphics, downloads, WPT and endurance gates. Do not use the experimental origin guard as a production security boundary. **NO-GO.** 687 tracked targets; six new local Python tests passed, no new Rust, Windows or WPT results. Remaining major blockers: true document-scoped execution debugging/disconnect recovery, automatic attachment takeover, real vault delivery, repeat/multilayer/CORS masks, OS-enforced site isolation, storage/IPC override and lockfile reconciliation, native/WPT performance and endurance evidence, installer signing and publication. No main changes.
