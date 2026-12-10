@@ -229,7 +229,9 @@ impl ServoSession {
 impl Session for ServoSession {
     #[cfg(feature = "local-debugger")]
     fn document_sources_request(&mut self, id: ViewId) -> Result<(), EngineError> {
-        if self.active != Some(id) { return Err(EngineError::HiddenView); }
+        // The trusted host selects the target. Stable tabs are auxiliary
+        // painters, so primary-painter identity alone is insufficient.
+        self.visible(id)?;
         if self.pending_navigation.contains_key(&id) { return Err(EngineError::BackendFailed("navigation pending")); }
         let view = self.view(id)?;
         let url = view.url().ok_or(EngineError::BackendFailed("document URL unavailable"))?;
@@ -239,7 +241,7 @@ impl Session for ServoSession {
     #[cfg(feature = "local-debugger")]
     fn document_sources_poll(&mut self) -> Result<Option<crate::DocumentSources>, EngineError> {
         let result = self.document_inspector.as_mut().ok_or(EngineError::Unsupported)?.poll().map_err(EngineError::BackendFailed)?;
-        Ok(result.filter(|r| self.active == Some(r.view) && self.views.contains_key(&r.view)))
+        Ok(result.filter(|r| self.is_visible(r.view) && self.views.contains_key(&r.view)))
     }
     #[cfg(feature = "local-debugger")]
     fn document_sources_pending(&self) -> bool {
@@ -308,6 +310,10 @@ impl Session for ServoSession {
     fn show_auxiliary(&mut self, id: ViewId, visible: bool) -> Result<(), EngineError> {
         let auxiliary = self.auxiliary.get(&id).ok_or(EngineError::InvalidView(id))?;
         if auxiliary.visible == visible { return Ok(()); }
+        #[cfg(feature = "local-debugger")]
+        if !visible {
+            if let Some(inspector) = self.document_inspector.as_mut() { inspector.cancel(Some(id)); }
+        }
         let (view, viewport) = self.views.get(&id).ok_or(EngineError::InvalidView(id))?;
         if visible {
             auxiliary.surface.make_current().map_err(|_| EngineError::BackendFailed("selecting auxiliary surface"))?;
