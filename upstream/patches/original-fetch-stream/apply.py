@@ -11,7 +11,7 @@ import tempfile
 import unittest
 
 PIN = '4e136d8ef31b7c4748fbfac606ca463f3efd7537'
-EXISTING = {'lib.rs', 'resource_thread.rs', 'request_interceptor.rs'}
+EXISTING = {'lib.rs', 'resource_thread.rs', 'request_interceptor.rs', 'http_loader.rs'}
 NEW = 'urn_original_stream.rs'
 
 
