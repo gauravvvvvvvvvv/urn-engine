@@ -12,7 +12,7 @@ use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use servo::{EventLoopWaker, RenderingContext, Servo, ServoBuilder, WebView, WebViewBuilder};
 
 use crate::{
-    Capabilities, Cursor, EngineConfig, EngineError, Event, Input, MouseButton, NativeSurfaceOwner,
+    Capabilities, ContextMenuPrompt, MenuEntry, Cursor, EngineConfig, EngineError, Event, Input, MouseButton, NativeSurfaceOwner,
     NavigationId, NavigationState, Point, RequestObservation, RequestPolicy, Screenshot, Session,
     Url, ViewEvent, ViewId, Viewport,
 };
@@ -64,6 +64,10 @@ fn physical_size(viewport: Viewport) -> PhysicalSize<u32> {
 
 type Events = Rc<RefCell<Vec<Event>>>;
 
+// Servo's own ContextMenu is retained as in servoshell/desktop/dialog.rs.
+// Only its bounded presentation model crosses the URN embedding interface.
+type Menus = Rc<RefCell<BTreeMap<ViewId, (u64, servo::ContextMenu)>>>;
+
 struct AuxiliarySurface {
     surface: Rc<dyn RenderingContext>,
     // Context must drop before its owning window provider.
@@ -88,6 +92,9 @@ struct ServoSession {
     next_view: u64,
     next_navigation: u64,
     events: Events,
+    menus: Menus,
+    next_menu: Rc<Cell<u64>>,
+    native_context_menus: bool,
     policy: Rc<RequestPolicy>,
     observe_requests: Rc<Cell<bool>>,
     experimental_multiprocess: bool,
@@ -209,6 +216,9 @@ impl ServoSession {
             next_view: 1,
             next_navigation: 1,
             events,
+            menus: Rc::new(RefCell::new(BTreeMap::new())),
+            next_menu: Rc::new(Cell::new(1)),
+            native_context_menus: config.native_context_menus,
             policy,
             observe_requests: Rc::new(Cell::new(false)),
             experimental_multiprocess: config.experimental_multiprocess,
@@ -253,6 +263,9 @@ impl ServoSession {
             .delegate(Rc::new(ViewDelegate {
                 id,
                 events: self.events.clone(),
+                menus: self.menus.clone(),
+                next_menu: self.next_menu.clone(),
+                native_context_menus: self.native_context_menus,
                 policy: self.policy.clone(),
                 observe_requests: self.observe_requests.clone(),
             }))
@@ -278,6 +291,49 @@ impl ServoSession {
 }
 
 impl Session for ServoSession {
+    fn context_menu(&self, id: ViewId) -> Option<ContextMenuPrompt> {
+        self.visible(id).ok()?;
+        if self.pending_navigation.contains_key(&id) { return None; }
+        let menus = self.menus.borrow();
+        let (token, menu) = menus.get(&id)?;
+        let p = menu.position().origin;
+        let entries = menu.items().iter().map(|item| match item {
+            servo::ContextMenuItem::Separator => MenuEntry::Separator,
+            servo::ContextMenuItem::Item { label, enabled, .. } => MenuEntry::Item {
+                label: label.chars().filter(|c| !c.is_control() &&
+                    !matches!(*c, '\u{061c}' | '\u{200e}' | '\u{200f}' | '\u{202a}'..='\u{202e}' | '\u{2066}'..='\u{2069}'))
+                    .take(160).collect(),
+                enabled: *enabled,
+            },
+        }).collect();
+        Some(ContextMenuPrompt { token: *token, x: p.x, y: p.y, entries })
+    }
+
+    fn resolve_context_menu(&mut self, id: ViewId, token: u64, selection: Option<usize>)
+        -> Result<(), EngineError> {
+        let menu = {
+            let mut menus = self.menus.borrow_mut();
+            if !menus.get(&id).is_some_and(|(current, _)| *current == token) {
+                return Err(EngineError::InvalidInput);
+            }
+            menus.remove(&id).expect("checked menu").1
+        };
+        if selection.is_none() {
+            menu.dismiss();
+            return Ok(());
+        }
+        self.visible(id)?;
+        if self.pending_navigation.contains_key(&id) {
+            return Err(EngineError::InvalidInput);
+        }
+        let action = match menu.items().get(selection.expect("checked selection")) {
+            Some(servo::ContextMenuItem::Item { action, enabled: true, .. }) => *action,
+            _ => return Err(EngineError::InvalidInput),
+        };
+        menu.select(action);
+        Ok(())
+    }
+
     #[cfg(feature = "local-debugger")]
     fn document_sources_request(&mut self, id: ViewId) -> Result<(), EngineError> {
         // The trusted host selects the target. Stable tabs are auxiliary
@@ -427,6 +483,7 @@ impl Session for ServoSession {
     }
 
     fn show_auxiliary(&mut self, id: ViewId, visible: bool) -> Result<(), EngineError> {
+        if !visible { self.menus.borrow_mut().remove(&id); }
         let auxiliary = self
             .auxiliary
             .get(&id)
@@ -460,6 +517,7 @@ impl Session for ServoSession {
     }
 
     fn destroy_view(&mut self, id: ViewId) -> Result<(), EngineError> {
+        self.menus.borrow_mut().remove(&id);
         #[cfg(feature = "local-debugger")]
         if let Some(i) = self.document_inspector.as_mut() {
             i.cancel(Some(id));
@@ -481,6 +539,7 @@ impl Session for ServoSession {
     }
 
     fn navigate(&mut self, id: ViewId, url: &Url) -> Result<NavigationId, EngineError> {
+        self.menus.borrow_mut().remove(&id);
         #[cfg(feature = "local-debugger")]
         if let Some(i) = self.document_inspector.as_mut() {
             i.cancel(Some(id));
@@ -505,6 +564,7 @@ impl Session for ServoSession {
     }
 
     fn reload(&mut self, id: ViewId) -> Result<(), EngineError> {
+        self.menus.borrow_mut().remove(&id);
         #[cfg(feature = "local-debugger")]
         if let Some(i) = self.document_inspector.as_mut() {
             i.cancel(Some(id));
@@ -523,6 +583,7 @@ impl Session for ServoSession {
     }
 
     fn back(&mut self, id: ViewId) -> Result<(), EngineError> {
+        self.menus.borrow_mut().remove(&id);
         #[cfg(feature = "local-debugger")]
         if let Some(i) = self.document_inspector.as_mut() {
             i.cancel(Some(id));
@@ -536,6 +597,7 @@ impl Session for ServoSession {
     }
 
     fn forward(&mut self, id: ViewId) -> Result<(), EngineError> {
+        self.menus.borrow_mut().remove(&id);
         #[cfg(feature = "local-debugger")]
         if let Some(i) = self.document_inspector.as_mut() {
             i.cancel(Some(id));
@@ -567,6 +629,7 @@ impl Session for ServoSession {
                 .map_err(|_| EngineError::BackendFailed("selecting primary surface"))?;
         }
         if let Some(previous) = self.active {
+            self.menus.borrow_mut().remove(&previous);
             let view = self.view(previous)?;
             view.set_focused(false);
             view.hide();
@@ -770,6 +833,8 @@ impl Session for ServoSession {
 
     fn poll(&mut self) -> Vec<Event> {
         self.servo.spin_event_loop();
+        // Hidden views cannot carry a pending prompt into a later tab selection.
+        self.menus.borrow_mut().retain(|id, _| self.is_visible(*id));
 
         let ready: Vec<ViewId> = self
             .pending_navigation
@@ -947,6 +1012,9 @@ impl servo::ServoDelegate for EngineDelegate {
 struct ViewDelegate {
     id: ViewId,
     events: Events,
+    menus: Menus,
+    next_menu: Rc<Cell<u64>>,
+    native_context_menus: bool,
     policy: Rc<RequestPolicy>,
     observe_requests: Rc<Cell<bool>>,
 }
@@ -961,6 +1029,7 @@ impl ViewDelegate {
 
 impl servo::WebViewDelegate for ViewDelegate {
     fn notify_url_changed(&self, _: WebView, url: Url) {
+        self.menus.borrow_mut().remove(&self.id);
         self.emit(ViewEvent::UrlChanged(url));
     }
 
@@ -1020,6 +1089,9 @@ impl servo::WebViewDelegate for ViewDelegate {
     }
 
     fn notify_load_status_changed(&self, _: WebView, status: servo::LoadStatus) {
+        if matches!(status, servo::LoadStatus::Started) {
+            self.menus.borrow_mut().remove(&self.id);
+        }
         use servo::LoadStatus;
         let state = match status {
             LoadStatus::Started => NavigationState::Started,
@@ -1047,6 +1119,7 @@ impl servo::WebViewDelegate for ViewDelegate {
     }
 
     fn request_navigation(&self, _: WebView, request: servo::NavigationRequest) {
+        self.menus.borrow_mut().remove(&self.id);
         if self.policy.allows_url(&request.url) {
             request.allow();
         } else {
@@ -1091,6 +1164,28 @@ impl servo::WebViewDelegate for ViewDelegate {
             }
         }
         apply_resource_policy(load, &self.policy);
+    }
+
+    // Adapted from Servo's MPL-2.0 reference shell's EmbedderControl and
+    // ContextMenu handling. Dropping unhandled requests preserves upstream cancellation.
+    fn show_embedder_control(&self, _: WebView, control: servo::EmbedderControl) {
+        if let servo::EmbedderControl::ContextMenu(menu) = control {
+            if !self.native_context_menus || menu.items().is_empty() || menu.items().len() > 128 {
+                menu.dismiss();
+                return;
+            }
+            let token = self.next_menu.get();
+            let Some(next) = token.checked_add(1) else { menu.dismiss(); return; };
+            self.next_menu.set(next);
+            self.menus.borrow_mut().insert(self.id, (token, menu));
+        }
+    }
+
+    fn hide_embedder_control(&self, _: WebView, control_id: servo::EmbedderControlId) {
+        let mut menus = self.menus.borrow_mut();
+        if menus.get(&self.id).is_some_and(|(_, menu)| menu.id() == control_id) {
+            menus.remove(&self.id);
+        }
     }
 
     fn request_permission(&self, _: WebView, request: servo::PermissionRequest) {

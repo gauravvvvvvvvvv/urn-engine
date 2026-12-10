@@ -121,6 +121,8 @@ impl RequestPolicy {
 #[derive(Default)]
 pub struct EngineConfig {
     pub policy: RequestPolicy,
+    /// Enable the host-owned native context menu responder.
+    pub native_context_menus: bool,
     /// Experimental independent surface budget. None keeps the existing one-auxiliary limit.
     /// Each auxiliary is a distinct painter, not a security isolation boundary.
     pub independent_surface_limit: Option<usize>,
@@ -288,6 +290,22 @@ impl RequestObservation {
     }
 }
 
+/// UI-only projection of Servo's actual menu model. Native hosts never
+/// manufacture renderer actions from strings.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum MenuEntry {
+    Separator,
+    Item { label: String, enabled: bool },
+}
+
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ContextMenuPrompt {
+    pub token: u64,
+    pub x: i32,
+    pub y: i32,
+    pub entries: Vec<MenuEntry>,
+}
+
 #[derive(Debug)]
 pub enum ViewEvent {
     NavigationRequested(NavigationId),
@@ -398,6 +416,11 @@ pub trait Session {
     }
     #[cfg(feature = "local-debugger")]
     fn debugger_revoke(&mut self) {}
+    /// Read a live menu belonging to a visible view, after polling.
+    fn context_menu(&self, _id: ViewId) -> Option<ContextMenuPrompt> { None }
+    /// Resolve only the matching one-use menu token; None dismisses.
+    fn resolve_context_menu(&mut self, _id: ViewId, _token: u64, _selection: Option<usize>)
+        -> Result<(), EngineError> { Err(EngineError::Unsupported) }
     fn capabilities(&self) -> Capabilities;
     fn create_view(&mut self, viewport: Viewport) -> Result<ViewId, EngineError>;
     fn destroy_view(&mut self, id: ViewId) -> Result<(), EngineError>;
