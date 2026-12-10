@@ -15,7 +15,7 @@
     },
     {
       "path": "upstream/patches/original-fetch-stream/changes.json",
-      "blob": "4ecee5c40ebfffe349ed31f6ef05ecc0069026a4"
+      "blob": "f2ea51252ecdbe44360101b3cf18410cfe9661e3"
     },
     {
       "path": "upstream/patches/response-metadata/changes.json",
