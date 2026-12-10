@@ -1,0 +1,39 @@
+{
+  "revision": "4e136d8ef31b7c4748fbfac606ca463f3efd7537",
+  "files": [
+    {
+      "path": "components/shared/constellation/lib.rs",
+      "upstream_blob": "49167e72cc3d4d4ffccb66314a805a486178d11f",
+      "replacements": [
+        [
+          "    ClearSessionHistory(WebViewId),",
+          "    ClearSessionHistory(WebViewId),\n    /// Restore a host-owned URL-only history into a fresh, matching document.\n    UrnRestoreUrlSessionHistory(WebViewId, Vec<ServoUrl>, usize, std::sync::mpsc::Sender<bool>),"
+        ]
+      ]
+    },
+    {
+      "path": "components/servo/webview.rs",
+      "upstream_blob": "8ac2eaa932700968b5ee8c04d515fc26ba2f8860",
+      "replacements": [
+        [
+          "    pub fn clear_session_history(&self) {\n        self.servo().constellation_proxy().send(\n            EmbedderToConstellationMessage::ClearSessionHistory(self.id()),\n        );\n    }",
+          "    pub fn clear_session_history(&self) {\n        self.servo().constellation_proxy().send(\n            EmbedderToConstellationMessage::ClearSessionHistory(self.id()),\n        );\n    }\n\n    /// Install URL-only reloadable history in a fresh WebView, after its\n    /// current document has committed. Only the trusted embedder can invoke\n    /// this message. The constellation checks the current document and\n    /// rejects any existing history or pending navigation.\n    pub fn urn_restore_url_session_history(&self, entries: Vec<Url>, current: usize)\n        -> std::sync::mpsc::Receiver<bool> {\n        let (send, receive) = std::sync::mpsc::channel();\n        self.servo().constellation_proxy().send(\n            EmbedderToConstellationMessage::UrnRestoreUrlSessionHistory(\n                self.id(), entries.into_iter().map(ServoUrl::from).collect(), current, send,\n            ),\n        );\n        receive\n    }"
+        ]
+      ]
+    },
+    {
+      "path": "components/constellation/constellation.rs",
+      "upstream_blob": "3467aa0a07532d127f94a32823f5517343c2cb86",
+      "replacements": [
+        [
+          "            EmbedderToConstellationMessage::ClearSessionHistory(webview_id) => {\n                self.handle_clear_session_history(webview_id);\n            },",
+          "            EmbedderToConstellationMessage::ClearSessionHistory(webview_id) => {\n                self.handle_clear_session_history(webview_id);\n            },\n            EmbedderToConstellationMessage::UrnRestoreUrlSessionHistory(webview_id, entries, current, response) => {\n                let restored = self.urn_restore_url_session_history(webview_id, entries, current);\n                let _ = response.send(restored);\n            },"
+        ],
+        [
+          "    fn handle_clear_session_history(&mut self, webview_id: WebViewId) {",
+          "    /// Seed the actual joint session history with discarded-document entries.\n    /// The selected document is the only live pipeline. No past/future\n    /// request is issued until Servo's normal traversal activates it.\n    fn urn_restore_url_session_history(&mut self, webview_id: WebViewId, entries: Vec<ServoUrl>, current: usize) -> bool {\n        if entries.is_empty() || entries.len() > 64 || current >= entries.len()\n            || !entries.iter().all(|entry| {\n                let url = entry.as_url();\n                url.as_str().len() <= 16384\n                    && (url.as_str() == \"about:blank\" ||\n                        (matches!(url.scheme(), \"http\" | \"https\") &&\n                         url.username().is_empty() && url.password().is_none() &&\n                         url.host_str().and_then(|s| s.trim_matches(['[', ']']).parse::<std::net::IpAddr>().ok())\n                             .is_some_and(|ip| ip.is_loopback())))\n            }) {\n            return false;\n        }\n        let context_id = BrowsingContextId::from(webview_id);\n        let Some(context) = self.browsing_contexts.get(&context_id) else { return false; };\n        let live = context.pipeline_id;\n        let Some(pipeline) = self.pipelines.get(&live) else { return false; };\n        if pipeline.url != entries[current] { return false; }\n        let Some(webview) = self.webviews.get_mut(&webview_id) else { return false; };\n        if !webview.session_history.past.is_empty() || !webview.session_history.future.is_empty()\n            || !webview.pending_changes.is_empty() || webview.ongoing_history_traversal_request.is_some()\n            || !webview.session_history_traversal_request_queue.is_empty() {\n            return false;\n        }\n        let reloaders: Vec<_> = entries.into_iter().enumerate().map(|(index, url)| {\n            if index == current { NeedsToReload::No(live) }\n            else { NeedsToReload::Yes(PipelineId::new(), LoadData::new_for_new_unrelated_webview(url)) }\n        }).collect();\n        let diff = |index: usize| SessionHistoryDiff::BrowsingContext {\n            browsing_context_id: context_id,\n            old_reloader: reloaders[index].clone(),\n            new_reloader: reloaders[index + 1].clone(),\n        };\n        webview.session_history.past = (0..current).map(diff).collect();\n        webview.session_history.future = (current..reloaders.len() - 1).rev().map(diff).collect();\n        self.notify_history_changed(webview_id);\n        true\n    }\n\n    fn handle_clear_session_history(&mut self, webview_id: WebViewId) {"
+        ]
+      ]
+    }
+  ]
+}
