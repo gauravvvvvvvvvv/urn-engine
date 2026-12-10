@@ -70,8 +70,19 @@ impl ContentProcess {
         command.extend(executable.as_os_str().encode_wide());
         command.extend(OsStr::new("\" --content-process ").encode_wide());
         command.extend(wide(OsStr::new(token)));
-        let mut startup = STARTUPINFOW::default();
-        startup.cb = size_of_val(&startup) as u32;
+        // Opt-in process-level hardening. No fallback if the requested
+        // mitigation policy cannot be installed and queried by the host.
+        let hardening = crate::mitigations::requested()?;
+        let mut attributes = hardening.then(crate::mitigations::Attributes::new).transpose()?;
+        let mut startup = STARTUPINFOEXW::default();
+        let mut flags = CREATE_SUSPENDED | CREATE_NO_WINDOW;
+        if let Some(attributes) = attributes.as_mut() {
+            startup.StartupInfo.cb = size_of_val(&startup) as u32;
+            startup.lpAttributeList = attributes.ptr();
+            flags |= EXTENDED_STARTUPINFO_PRESENT;
+        } else {
+            startup.StartupInfo.cb = std::mem::size_of::<STARTUPINFOW>() as u32;
+        }
         let mut info = PROCESS_INFORMATION::default();
         // SAFETY: All Win32 structures and NUL-terminated strings remain valid.
         // No handles are inherited. The primary thread cannot execute until
@@ -83,10 +94,10 @@ impl ContentProcess {
                 null(),
                 null(),
                 0,
-                CREATE_SUSPENDED | CREATE_NO_WINDOW,
+                flags,
                 null(),
                 null(),
-                &startup,
+                &startup.StartupInfo,
                 &mut info,
             )
         })?;
@@ -108,6 +119,10 @@ impl ContentProcess {
                 ))?;
                 if member == 0 {
                     return Err(io::Error::other("content process is not in its job"));
+                }
+                if hardening {
+                    crate::mitigations::verify(process.as_raw_handle())?;
+                    eprintln!("URN renderer process mitigation policy verified before resume");
                 }
                 if ResumeThread(thread.as_raw_handle()) != 1 {
                     return Err(io::Error::other("failed to resume content process"));

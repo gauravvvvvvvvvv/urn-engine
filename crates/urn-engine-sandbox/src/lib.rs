@@ -7,3 +7,6 @@ pub mod process;
 pub mod broker_policy;
 #[cfg(windows)]
 pub mod handle_broker;
+
+#[cfg(windows)]
+mod mitigations;
