@@ -1162,3 +1162,25 @@ python scripts/verify-native-browser.py --exe "<staged-preview>/urn-browser.exe"
 ```
 
 Native expected markers URN_AUXILIARY_DOCUMENT_INSPECTOR=PASS and stable_normal_host_lazy_split_restoration_once have not been observed. Also run previously documented individual native, security, graphics, downloads, WPT and endurance gates. Do not use the experimental origin guard as a production security boundary. **NO-GO.** 687 tracked targets; six new local Python tests passed, no new Rust, Windows or WPT results. Remaining major blockers: true document-scoped execution debugging/disconnect recovery, automatic attachment takeover, real vault delivery, repeat/multilayer/CORS masks, OS-enforced site isolation, storage/IPC override and lockfile reconciliation, native/WPT performance and endurance evidence, installer signing and publication. No main changes.
+
+
+## Batch 108 — bounded experimental debugger pause recovery
+
+Separate branch [engineering/debugger-pause-recovery](https://github.com/gauravvvvvvvvvv/urn-engine/tree/engineering/debugger-pause-recovery), tip 700c182204046d96a56d00dd62b8378bed5ee9c3. Commits 8777f440a6e64fba6c3af9930fdc59aa896528b8, ebc54c0e2c1ede7f2fcbdb822884986706116b0b and 700c182204046d96a56d00dd62b8378bed5ee9c3. Combined manifest ae9dba922ea9d601c86088d03039e61420b7f872 includes the existing navigation origin guard (do not apply that older manifest separately) plus bounded native script pause recovery. The branch's candidate patch selector points at the combined manifest.
+
+The script pause loop returns a boolean outcome. When built with URN_EXPERIMENTAL_DEBUG_PAUSE_LEASE=1, it waits at most 100ms per receive and checks a hard 30-second deadline and thread shutdown between messages. An ordinary resume returns true; timeout, shutdown, receive error or already-revoked state returns false and disables subsequent unscoped execution commands on that script thread. DebuggerGlobalScope reports a failed/missing native channel as false and propagates the nested-loop result through a boolean WebIDL return. JavaScript terminally marks execution revoked after a failed pause, clears stepping state and prevents later interrupt/resume/set/clear breakpoint listeners and old breakpoint hooks from rearming suspension. The old handlers may remain allocated; cleanup of their actual SpiderMonkey registrations is not established. The timeout is a bound on channel waiting between handlers, not a guarantee against a handler that itself blocks. Without the compile-time flag the legacy wait is not bounded.
+
+**Executed evidence:** three actual Node tests passed against copied exact inserted JS fragments (Git blob 373743125902eac904a758a432e6acec0859133c matched the fragment object derived from committed manifest). Executed test script blob 17291b201103389cbbe6abc326bee20ade2eed71 matched the committed file. Normal resume, terminal revocation/stepping cleanup and four inert execution listener guards exercised under mocked native callbacks, not a real SpiderMonkey runtime. Seven-file combined manifest has 41 replacement anchors; exact pinned source preflight checked. Rust deadline tests written but not compiled/run. No direct per-client disconnect notification is implemented; the shared sender can outlive a disconnected client, which is why the hard lease is necessary as a fallback. This does not bind individual breakpoint, resume, interrupt or step requests to a committed-document generation. Do not enable execution control in normal browsing.
+
+```powershell
+# Separate pristine pinned Servo checkout; use engine debugger-pause-recovery branch.
+node --test scripts/test-debugger-revocation.mjs
+python scripts/apply-candidate.py --source "<pristine Servo checkout>"
+python scripts/apply-candidate.py --source "<pristine Servo checkout>" --apply
+Set-Location "<pristine Servo checkout>"
+$env:URN_EXPERIMENTAL_DEBUG_PAUSE_LEASE="1"
+cargo check -p servo-script --features devtools
+cargo test -p servo-script --features devtools --lib urn_pause_lease_tests -- --nocapture
+```
+
+Rebuild the isolated existing local debugger fixture with the selected source graph and flag; pause a controlled synthetic script, revoke/disconnect the local client without Resume, and verify execution proceeds within the lease when no handler blocks. Repeat with ordinary resume before deadline and thread shutdown. Verify old hooks cannot cause another pause, no exposed listener, and no stale reply presented as a current pause. No such native result has been observed. This branch is not merged into the current engine/browser candidate. **NO-GO.** 688 tracked targets; nine executed local tests in this continuation (six Python and three Node), zero Rust/Windows/WPT executions. No main changes.
