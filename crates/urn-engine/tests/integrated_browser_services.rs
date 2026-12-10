@@ -57,13 +57,14 @@ impl Fixture {
                 }
                 drop(reader);
                 seen.lock().unwrap().push((path.clone(), cookie));
-                let (kind, extra, body) = if path == "/attachment" {
+                let (kind, extra, body) = if path == "/attachment" || path.starts_with("/truncated-") {
                     ("application/octet-stream", "Content-Disposition: attachment; filename=ignored.bin\r\n", PAYLOAD.to_vec())
                 } else {
                     ("text/html; charset=utf-8", "Set-Cookie: urn_fixture=synthetic; Path=/\r\n",
                         format!("<!doctype html><title>Fixture {path}</title><style>body{{margin:0}}a{{display:block;width:220px;height:60px}}</style><a href='/attachment'>Download fixture</a>").into_bytes())
                 };
-                let header = format!("HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\n{extra}Cache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                let advertised = if path.starts_with("/truncated-") { body.len() + 4096 } else { body.len() };
+                let header = format!("HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\n{extra}Cache-Control: no-store\r\nContent-Length: {advertised}\r\nConnection: close\r\n\r\n");
                 let _ = socket.write_all(header.as_bytes()).and_then(|_| socket.write_all(&body));
             }
         });
@@ -169,7 +170,37 @@ fn original_attachment_and_native_restored_back_forward_history() {
     while Instant::now() < deadline { session.poll(); thread::sleep(Duration::from_millis(10)); }
     session.navigate(view, &fixture.url("/after")).unwrap();
     wait_loaded(&mut session, view, &fixture.url("/after"));
+
+    // A response that closes early despite a larger Content-Length must not
+    // become a validated Ready transfer or a committed attachment document.
+    let truncated = fixture.url("/truncated-navigation");
+    session.navigate(view, &truncated).unwrap();
+    spin(&mut session, "truncated automatic attachment", |session, events| {
+        assert!(!events.iter().any(|event| matches!(event,
+            Event::View { id, event: ViewEvent::UrlChanged(url) } if *id == view && url == &truncated)));
+        match session.poll_auto_download().unwrap() {
+            AutoDownloadEvent::Ready { .. } => panic!("truncated response was accepted"),
+            AutoDownloadEvent::Failed { .. } => true,
+            _ => false,
+        }
+    });
+    assert_eq!(fixture.count("/truncated-navigation"), 1);
+
+    // The direct owned callback is also required to reject premature EOF.
+    // No second request and no valid End may be delivered to the disk worker.
     session.set_auto_download_view(None).unwrap();
+    let direct_url = fixture.url("/truncated-direct");
+    let owned = session.start_direct_attachment(&direct_url, 64 * 1024, true).unwrap();
+    spin(&mut session, "truncated direct attachment", |_, _| {
+        use servo_net::urn_original_stream::Message;
+        match owned.recv_timeout(Duration::from_millis(1)) {
+            Ok(Message::End { .. }) => panic!("truncated direct response produced validated End"),
+            Ok(_) | Err(std::sync::mpsc::RecvTimeoutError::Timeout) => false,
+            Err(std::sync::mpsc::RecvTimeoutError::Disconnected) => true,
+        }
+    });
+    assert_eq!(fixture.count("/truncated-direct"), 1);
+    drop(owned);
     session.destroy_view(view).unwrap();
     session.shutdown();
     println!("URN_INTEGRATED_BROWSER_SERVICES=PASS");
