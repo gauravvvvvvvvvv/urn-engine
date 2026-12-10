@@ -49,7 +49,7 @@ def render_config(paths):
     return '[patch.crates-io]\n' + ''.join(f'{name} = {{ path = {json.dumps(path.as_posix(), ensure_ascii=False)} }}\n' for name, path in sorted(paths.items()))
 
 
-def verify_graph(metadata, paths):
+def verify_graph(metadata, paths, required=REQUIRED):
     resolve = metadata.get('resolve')
     if not resolve:
         raise ValueError('full Cargo metadata required (do not use --no-deps)')
@@ -68,8 +68,8 @@ def verify_graph(metadata, paths):
         if pkg['source'] is not None or pkg['version'] != VERSION or Path(pkg['manifest_path']).resolve() != paths[name] / 'Cargo.toml':
             raise ValueError('registry, version or path mismatch: ' + name)
         packages[name] = pkg['id']
-    if REQUIRED - packages.keys():
-        raise ValueError('required package missing from resolved graph: ' + ', '.join(sorted(REQUIRED - packages.keys())))
+    if required - packages.keys():
+        raise ValueError('required package missing from resolved graph: ' + ', '.join(sorted(required - packages.keys())))
     return packages
 
 
@@ -113,6 +113,20 @@ class Tests(unittest.TestCase):
             metadata['resolve']['nodes'] = metadata['resolve']['nodes'][1:-1]
             with self.assertRaises(ValueError): verify_graph(metadata, paths)
 
+    def test_frontend_without_devtools_still_verifies_all_resolved_identities(self):
+        with tempfile.TemporaryDirectory() as d:
+            paths, metadata = self.fixture(Path(d).resolve())
+            metadata['resolve']['nodes'] = [node for node in metadata['resolve']['nodes']
+                                             if node['id'] != 'servo-devtools']
+            with self.assertRaises(ValueError):
+                verify_graph(metadata, paths)
+            self.assertEqual(set(verify_graph(metadata, paths, REQUIRED - {'servo-devtools'})),
+                             REQUIRED - {'servo-devtools'})
+            metadata['resolve']['nodes'].append(dict(id='servo-devtools'))
+            next(pkg for pkg in metadata['packages'] if pkg['name'] == 'servo-devtools')['source'] = 'registry+https://example.invalid/index'
+            with self.assertRaises(ValueError):
+                verify_graph(metadata, paths, REQUIRED - {'servo-devtools'})
+
     def test_source_escape_rejected(self):
         with tempfile.TemporaryDirectory() as d:
             root = Path(d).resolve()
@@ -127,6 +141,7 @@ def main():
     p.add_argument('--source', type=Path)
     p.add_argument('--config', type=Path, help='new Cargo config file in a directory, such as .cargo/servo.toml')
     p.add_argument('--metadata', type=Path, help='full cargo metadata JSON from the configured candidate build')
+    p.add_argument('--frontend-without-devtools', action='store_true', help='DevTools may be absent; if present its local identity is still mandatory')
     p.add_argument('--self-test', action='store_true')
     a = p.parse_args()
     if a.self_test:
@@ -138,7 +153,8 @@ def main():
         raise ValueError('checkout revision mismatch')
     paths = package_paths(source)
     if a.metadata:
-        resolved = verify_graph(json.loads(a.metadata.read_text(encoding='utf-8-sig')), paths)
+        required = REQUIRED - {'servo-devtools'} if a.frontend_without_devtools else REQUIRED
+        resolved = verify_graph(json.loads(a.metadata.read_text(encoding='utf-8-sig')), paths, required)
         print(f'{len(resolved)} resolved Servo package identities verified')
     if a.config:
         parent = a.config.resolve().parent
