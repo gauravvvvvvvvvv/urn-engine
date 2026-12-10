@@ -11,10 +11,22 @@ use urn_engine::{AutoDownloadEvent, ContextMenuPrompt, EngineConfig, Event, Inpu
     ViewId, Viewport, start_offscreen};
 
 const PAYLOAD: &[u8] = b"URN original attachment\n";
+const FIRST: &[u8] = b"resume prefix";
+const LAST: &[u8] = b" and verified suffix";
+const FIXTURE_TAG: &str = "\"urn-v1\"";
+
+struct Request {
+    path: String,
+    cookie: bool,
+    authorization: bool,
+    range: Option<String>,
+    if_range: Option<String>,
+    encoding: Option<String>,
+}
 
 struct Fixture {
     port: u16,
-    requests: Arc<Mutex<Vec<(String, bool)>>>,
+    requests: Arc<Mutex<Vec<Request>>>,
     stop: Arc<AtomicBool>,
     worker: Option<thread::JoinHandle<()>>,
 }
@@ -43,21 +55,56 @@ impl Fixture {
                 let mut line = String::new();
                 if reader.read_line(&mut line).is_err() { continue; }
                 let path = line.split_whitespace().nth(1).unwrap_or("").to_owned();
-                let mut cookie = false;
+                let mut request = Request { path: path.clone(), cookie: false, authorization: false,
+                    range: None, if_range: None, encoding: None };
                 loop {
                     line.clear();
                     match reader.read_line(&mut line) {
                         Ok(0) | Err(_) => break,
                         Ok(_) if line == "\r\n" => break,
                         Ok(_) => {
-                            if line.to_ascii_lowercase().starts_with("cookie:") && line.contains("urn_fixture=synthetic") {
-                                cookie = true;
+                            if let Some((name, value)) = line.trim_end().split_once(':') {
+                                let value = value.trim();
+                                match name.to_ascii_lowercase().as_str() {
+                                    "cookie" => request.cookie = value.contains("urn_fixture=synthetic"),
+                                    "authorization" => request.authorization = true,
+                                    "range" => request.range = Some(value.to_owned()),
+                                    "if-range" => request.if_range = Some(value.to_owned()),
+                                    "accept-encoding" => request.encoding = Some(value.to_owned()),
+                                    _ => {}
+                                }
                             }
                         }
                     }
                 }
                 drop(reader);
-                seen.lock().unwrap().push((path.clone(), cookie));
+                let cookie = request.cookie;
+                if path.starts_with("/resume-") {
+                    let total = FIRST.len() + LAST.len();
+                    let (status, extra, body, declared) = match request.range {
+                        None => {
+                            let tag = if path == "/resume-weak" { "W/\"urn-v1\"" } else { FIXTURE_TAG };
+                            ("200 OK", format!("ETag: {tag}\r\n"), FIRST, total)
+                        }
+                        Some(_) if path == "/resume-ignored" =>
+                            ("200 OK", format!("ETag: {FIXTURE_TAG}\r\n"), LAST, LAST.len()),
+                        Some(_) => {
+                            let tag = if path == "/resume-changed" { "\"urn-v2\"" } else { FIXTURE_TAG };
+                            let start = FIRST.len() + usize::from(path == "/resume-wrong-offset");
+                            let end = total - 1;
+                            let body = if path == "/resume-second-interruption" { &[] } else { LAST };
+                            ("206 Partial Content", format!("ETag: {tag}\r\nContent-Range: bytes {start}-{end}/{total}\r\n"),
+                                body, LAST.len())
+                        }
+                    };
+                    let range = request.range.is_some();
+                    seen.lock().unwrap().push(request);
+                    let header = format!("HTTP/1.1 {status}\r\n{extra}Content-Disposition: attachment\r\nContent-Length: {declared}\r\nConnection: close\r\n\r\n");
+                    let _ = socket.write_all(header.as_bytes()).and_then(|_| socket.write_all(body));
+                    if !range { thread::sleep(Duration::from_millis(50)); }
+                    continue;
+                }
+                seen.lock().unwrap().push(request);
                 let (status, kind, extra, body) = if matches!(path.as_str(), "/truncated-navigation" | "/truncated-direct") {
                     ("200 OK", "application/octet-stream", "Content-Disposition: attachment; filename=truncated.bin\r\n", b"incomplete".to_vec())
                 } else if path == "/attachment" && cookie {
@@ -77,7 +124,9 @@ impl Fixture {
         Self { port, requests, stop, worker: Some(worker) }
     }
     fn url(&self, path: &str) -> Url { Url::parse(&format!("http://127.0.0.1:{}{path}", self.port)).unwrap() }
-    fn count(&self, path: &str) -> usize { self.requests.lock().unwrap().iter().filter(|(p, _)| p == path).count() }
+    fn count(&self, path: &str) -> usize {
+        self.requests.lock().unwrap().iter().filter(|request| request.path == path).count()
+    }
 }
 impl Drop for Fixture {
     fn drop(&mut self) {
@@ -182,7 +231,7 @@ fn original_attachment_and_native_restored_back_forward_history() {
         }
     });
     assert_eq!(fixture.count("/attachment"), 1, "original navigation must not be refetched");
-    assert!(fixture.requests.lock().unwrap().iter().any(|(path, cookie)| path == "/attachment" && *cookie),
+    assert!(fixture.requests.lock().unwrap().iter().any(|request| request.path == "/attachment" && request.cookie),
         "original navigation must preserve the actual fixture session cookie");
     assert_eq!(session.history_snapshot(view).unwrap().entries.last(), Some(&c));
 
@@ -224,6 +273,7 @@ fn original_attachment_and_native_restored_back_forward_history() {
     });
     assert_eq!(fixture.count("/truncated-direct"), 1);
     drop(owned);
+    check_direct_resume(&mut session, &fixture);
     let prompt = open_context_menu(&mut session, view);
     assert!(prompt.entries.iter().any(|entry| matches!(entry, MenuEntry::Separator)));
     assert!(prompt.entries.iter().any(|entry| matches!(entry, MenuEntry::Item { enabled: false, .. })));
@@ -245,4 +295,58 @@ fn original_attachment_and_native_restored_back_forward_history() {
     session.destroy_view(view).unwrap();
     session.shutdown();
     println!("URN_INTEGRATED_BROWSER_SERVICES=PASS");
+}
+
+fn check_direct_resume(session: &mut dyn Session, fixture: &Fixture) {
+    use servo_net::urn_original_stream::Message;
+    use std::sync::mpsc::RecvTimeoutError;
+    let external = Url::parse("http://example.invalid/attachment").unwrap();
+    assert!(session.start_direct_attachment(&external, 1024, true).is_err());
+    for (path, expected_requests, complete) in [
+        ("/resume-ok", 2, true),
+        ("/resume-changed", 2, false),
+        ("/resume-wrong-offset", 2, false),
+        ("/resume-ignored", 2, false),
+        ("/resume-second-interruption", 2, false),
+        ("/resume-weak", 1, false),
+    ] {
+        let job = session.start_direct_attachment(&fixture.url(path), 1024, true).unwrap();
+        let mut bytes = Vec::new();
+        let mut headers = 0;
+        spin(session, path, |_, _| match job.recv_timeout(Duration::from_millis(1)) {
+            Ok(Message::Headers { status: 200 }) => { headers += 1; false }
+            Ok(Message::Chunk { offset, bytes: chunk }) => {
+                assert_eq!(offset, bytes.len() as u64);
+                bytes.extend_from_slice(&chunk);
+                false
+            }
+            Ok(Message::End { received }) => {
+                assert!(complete, "[{path}] unverified response produced End");
+                assert_eq!(received, bytes.len() as u64);
+                assert!(job.begin_publish());
+                true
+            }
+            Err(RecvTimeoutError::Timeout) => false,
+            Err(RecvTimeoutError::Disconnected) => {
+                assert!(!complete, "[{path}] continuation stopped without End");
+                true
+            }
+            other => panic!("unexpected event for {path}: {other:?}"),
+        });
+        assert_eq!(headers, 1, "{path}");
+        assert_eq!(bytes, if complete { [FIRST, LAST].concat() } else { FIRST.to_vec() }, "{path}");
+        let log = fixture.requests.lock().unwrap();
+        let requests: Vec<_> = log.iter().filter(|request| request.path == path).collect();
+        assert_eq!(requests.len(), expected_requests, "{path}");
+        for request in &requests {
+            assert!(!request.cookie && !request.authorization);
+            assert_eq!(request.encoding.as_deref(), Some("identity"));
+        }
+        assert!(requests[0].range.is_none());
+        if let Some(continuation) = requests.get(1) {
+            assert_eq!(continuation.range.as_deref(), Some(format!("bytes={}-", FIRST.len()).as_str()));
+            assert_eq!(continuation.if_range.as_deref(), Some(FIXTURE_TAG));
+        }
+    }
+    println!("URN_ENGINE_VALIDATED_DIRECT_RESUME=PASS");
 }

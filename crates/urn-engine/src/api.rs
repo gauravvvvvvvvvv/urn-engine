@@ -541,7 +541,10 @@ pub trait Session {
         Err(EngineError::Unsupported)
     }
     /// Experimental native chrome-only direct attachment. No renderer-provided
-    /// request IDs, cookies or redirect following. Caller must obtain consent.
+    /// request IDs, cookies or redirect following. Caller must obtain consent
+    /// for a literal loopback URL.
+    /// A broken body may continue once within the same job and URL, using a
+    /// strong ETag and a verified byte range for the remaining representation.
     #[cfg(all(windows, feature = "owned-download"))]
     fn start_direct_attachment(
         &mut self,
