@@ -127,6 +127,22 @@ def patch_upstream(stage):
     write(typed, replace_once(text, anchor, anchor + read(HERE / "ipc.rs.inc")))
     (stage / "Cargo.lock").unlink(missing_ok=True)
 
+
+def root_patch(root_text):
+    expected = tomllib.loads(root_text)
+    excluded = expected["workspace"]["exclude"]
+    patches = expected["patch"]["crates-io"]
+    require(VENDOR not in excluded and NAME not in patches, "IPC override already declared")
+    anchor = re.search(r'^exclude = \[[^\n]+\]$', root_text, re.M)
+    require(anchor is not None, "Expected a one-line workspace exclude")
+    root_text = replace_once(root_text, anchor[0], anchor[0][:-1] + f', "{VENDOR}"]')
+    root_text = root_text.rstrip() + f'\n{NAME} = {{ path = "{VENDOR}" }}\n'
+    excluded.append(VENDOR)
+    patches[NAME] = {"path": VENDOR}
+    require(tomllib.loads(root_text) == expected, "Unexpected root manifest change")
+    return root_text
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", required=True, type=Path)
@@ -144,15 +160,9 @@ def main():
     sandbox = root / "crates/urn-engine-sandbox/Cargo.toml"
     launcher = root / "upstream/vendor/servo-constellation-0.8.0/sandboxing.rs"
     originals = {p: p.read_bytes() for p in (manifest, lock, sandbox, launcher)}
-    root_text = read(manifest)
-    root_text = replace_once(root_text,
-        'exclude = ["upstream/vendor/servo-net-0.8.0", "upstream/vendor/servo-constellation-0.8.0"]',
-        f'exclude = ["upstream/vendor/servo-net-0.8.0", "upstream/vendor/servo-constellation-0.8.0", "{VENDOR}"]')
-    root_text = root_text.rstrip() + f'\n{NAME} = {{ path = "{VENDOR}" }}\n'
-    require(tomllib.loads(root_text)["patch"]["crates-io"][NAME]["path"] == VENDOR,
-            "Unexpected root patch section")
+    root_text = root_patch(read(manifest))
     sandbox_text = read(sandbox).rstrip() + """
-    
+
 [target.'cfg(windows)'.dev-dependencies]
 ipc-channel = "=0.23.1"
 

@@ -135,6 +135,20 @@ def root_patch(text):
     return result
 
 
+def verify_preserved_registry_pins(before, after):
+    def pins(text):
+        return {
+            (package["name"], package["version"], package["source"], package.get("checksum"))
+            for package in tomllib.loads(text)["package"]
+            if package.get("source", "").startswith("registry+")
+        }
+
+    missing = pins(before) - pins(after)
+    require(not missing, "Lock refresh changed existing registry pins: " + ", ".join(
+        f"{name} {version}" for name, version, _, _ in sorted(missing)
+    ))
+
+
 def patch_source(directory):
     manifest = directory / "Cargo.toml"
     text = read(manifest)
@@ -159,6 +173,10 @@ def main():
     parser.add_argument("--repo", required=True, type=Path)
     parser.add_argument("--archive")
     parser.add_argument("--apply", action="store_true")
+    parser.add_argument("--refresh-lock", action="store_true",
+                        help="reconcile consolidated manifests while preserving existing registry pins")
+    parser.add_argument("--allow-network", action="store_true",
+                        help="allow Cargo to fill missing registry entries")
     args = parser.parse_args()
     root = args.repo.resolve()
     require(tomllib.loads(read(root / "upstream/servo.lock")).get("revision") == SERVO,
@@ -193,13 +211,24 @@ def main():
             for path, value in updated.items():
                 write(path, value)
             expected_lock = lock.read_bytes()
-            command = ["cargo", "metadata", "--locked", "--offline", "--format-version", "1",
+            command = ["cargo", "metadata", "--format-version", "1",
                        "--filter-platform", "x86_64-pc-windows-msvc",
                        "--features", "urn-engine/persistent-profile"]
+            if not args.allow_network:
+                command.append("--offline")
+            if not args.refresh_lock:
+                command.append("--locked")
             result = subprocess.run(command, cwd=root, capture_output=True, text=True,
                                     encoding="utf-8", errors="replace")
-            require(result.returncode == 0, "Cargo rejected locked override:\n" + result.stderr)
-            require(lock.read_bytes() == expected_lock, "Cargo changed the lockfile")
+            require(result.returncode == 0, "Cargo rejected storage override:\n" + result.stderr)
+            if args.refresh_lock:
+                verify_preserved_registry_pins(expected_lock.decode("utf-8"), read(lock))
+                result = subprocess.run(command + ["--locked", "--offline"] if args.allow_network
+                                        else command + ["--locked"], cwd=root, capture_output=True,
+                                        text=True, encoding="utf-8", errors="replace")
+                require(result.returncode == 0, "Locked offline verification failed:\n" + result.stderr)
+            else:
+                require(lock.read_bytes() == expected_lock, "Cargo changed the lockfile")
         except BaseException:
             for path, value in originals.items():
                 path.write_bytes(value)
