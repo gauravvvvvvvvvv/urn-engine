@@ -5,6 +5,11 @@ edition.workspace = true
 license.workspace = true
 
 [features]
+# Optional upstream implementations; runtime acceptance is still required.
+media-gstreamer = ["servo-backend", "servo/media-gstreamer"]
+webgl = ["servo-backend", "servo/webgl"]
+webgpu = ["servo-backend", "servo/webgpu"]
+renderer-confinement-gate = ["servo-multiprocess"]
 persistent-profile = ["servo-backend", "dep:servo_storage"]
 servo-multiprocess = ["servo-backend", "servo/multiprocess"]
 brave-content-blocking = ["servo-backend", "dep:servo_net"]
@@ -41,3 +46,9 @@ name = "profile_persistence"
 path = "tests/profile_persistence.rs"
 harness = false
 required-features = ["persistent-profile", "servo-multiprocess"]
+
+[[test]]
+name = "renderer_confinement"
+path = "tests/renderer_confinement.rs"
+harness = false
+required-features = ["renderer-confinement-gate"]
