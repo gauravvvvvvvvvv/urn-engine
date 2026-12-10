@@ -1,0 +1,211 @@
+{
+  "revision": "4e136d8ef31b7c4748fbfac606ca463f3efd7537",
+  "files": [
+    {
+      "path": "components/constellation/event_loop.rs",
+      "upstream_blob": "29f71b59d6bfe1435bd04e099824e8ba27ce1c10",
+      "replacements": [
+        [
+          "    id: ScriptEventLoopId,\n    /// When running",
+          "    id: ScriptEventLoopId,\n    // Assigned by the trusted constellation, before publication.\n    private_profile: bool,\n    /// When running"
+        ],
+        [
+          "        let event_loop = Rc::new(event_loop);",
+          "        let mut event_loop = event_loop;\n        event_loop.private_profile = is_private;\n        let event_loop = Rc::new(event_loop);"
+        ],
+        [
+          "            id,\n            background_hang_monitor_sender: None,",
+          "            id,\n            private_profile: false,\n            background_hang_monitor_sender: None,"
+        ],
+        [
+          "            id,\n            background_hang_monitor_sender: Some(background_hand_monitor_sender),",
+          "            id,\n            private_profile: false,\n            background_hang_monitor_sender: Some(background_hand_monitor_sender),"
+        ],
+        [
+          "    pub(crate) fn id(&self) -> ScriptEventLoopId {",
+          "    pub(crate) fn private_profile(&self) -> bool { self.private_profile }\n\n    pub(crate) fn id(&self) -> ScriptEventLoopId {"
+        ]
+      ]
+    },
+    {
+      "path": "components/constellation/constellation.rs",
+      "upstream_blob": "3467aa0a07532d127f94a32823f5517343c2cb86",
+      "replacements": [
+        [
+          "    event_loops: HashMap<Host, Weak<EventLoop>>,",
+          "    // Public and private resources must not reuse the same script event loop.\n    event_loops: HashMap<(Host, bool), Weak<EventLoop>>,"
+        ],
+        [
+          "        host: &Host,\n        webview_id: &WebViewId,\n    ) -> Result<Weak<EventLoop>, &'static str>",
+          "        host: &Host,\n        webview_id: &WebViewId,\n        is_private: bool,\n    ) -> Result<Weak<EventLoop>, &'static str>"
+        ],
+        [
+          "            .event_loops\n            .get(host)",
+          "            .event_loops\n            .get(&(host.clone(), is_private))"
+        ],
+        [
+          "            .insert(host.clone(), Rc::downgrade(event_loop))",
+          "            .insert((host.clone(), event_loop.private_profile()), Rc::downgrade(event_loop))"
+        ],
+        [
+          "        registered_domain_name: &Option<Host>,\n    ) -> Option<Rc<EventLoop>>",
+          "        registered_domain_name: &Option<Host>,\n        is_private: bool,\n    ) -> Option<Rc<EventLoop>>"
+        ],
+        [
+          "                return Some(parent.event_loop.clone());",
+          "                return (parent.event_loop.private_profile() == is_private).then(|| parent.event_loop.clone());"
+        ],
+        [
+          "                return Some(creator.event_loop.clone());",
+          "                return (creator.event_loop.private_profile() == is_private).then(|| creator.event_loop.clone());"
+        ],
+        [
+          "        self.get_event_loop(registered_domain_name, &webview_id)\n            .ok()?\n            .upgrade()",
+          "        self.get_event_loop(registered_domain_name, &webview_id, is_private)\n            .ok()?\n            .upgrade()\n            .filter(|event_loop| event_loop.private_profile() == is_private)"
+        ],
+        [
+          "            &registered_domain_name,\n        ) {",
+          "            &registered_domain_name,\n            is_private,\n        ) {"
+        ],
+        [
+          "        let viewport_details = browsing_context.viewport_details;\n        let pipeline_id = browsing_context.pipeline_id;\n\n        let Some(pipeline) = self.pipelines.get(&pipeline_id) else {\n            return warn!(\"failed pipeline is missing\");",
+          "        let viewport_details = browsing_context.viewport_details;\n        let is_private = browsing_context.is_private;\n        let pipeline_id = browsing_context.pipeline_id;\n\n        let Some(pipeline) = self.pipelines.get(&pipeline_id) else {\n            return warn!(\"failed pipeline is missing\");"
+        ],
+        [
+          "        let is_private = false;\n        self.new_pipeline(\n            new_pipeline_id,\n            browsing_context_id,\n            webview_id,\n            None,\n            opener,\n            viewport_details,\n            new_load_data,",
+          "        self.new_pipeline(\n            new_pipeline_id,\n            browsing_context_id,\n            webview_id,\n            None,\n            opener,\n            viewport_details,\n            new_load_data,"
+        ],
+        [
+          "    event_loops: HashMap<(Host, bool), Weak<EventLoop>>,",
+          "    event_loops: HashMap<(UrnLoopKey, bool), Weak<EventLoop>>,"
+        ],
+        [
+          "/// A browsing context group.\n",
+          "// Exact requested-origin allocation is an opt-in build experiment. It is not\n// a committed-origin lock: redirects and inherited origins need further work.\n#[derive(Clone, Debug, Eq, PartialEq, Hash)]\nenum UrnLoopKey {\n    Site(Host),\n    Origin(ImmutableOrigin),\n}\n\nfn urn_requested_loop_key(url: &ServoUrl, strict: bool) -> Option<UrnLoopKey> {\n    if strict {\n        // Never reuse an opaque/non-network origin via a URL-derived key.\n        match url.scheme() {\n            \"http\" | \"https\" => Some(UrnLoopKey::Origin(url.origin())),\n            _ => None,\n        }\n    } else {\n        registered_domain_name(url).map(UrnLoopKey::Site)\n    }\n}\n\n#[cfg(test)]\nmod urn_origin_allocation_tests {\n    use super::*;\n\n    #[test]\n    fn strict_requested_origin_keys_include_scheme_host_and_port() {\n        let key = |s: &str| urn_requested_loop_key(&ServoUrl::parse(s).unwrap(), true);\n        let base = key(\"https://example.com/a\");\n        assert!(base.is_some());\n        assert_eq!(base, key(\"https://example.com:443/b\"));\n        assert_ne!(base, key(\"http://example.com/a\"));\n        assert_ne!(base, key(\"https://example.com:8443/a\"));\n        assert_ne!(base, key(\"https://sub.example.com/a\"));\n        assert_eq!(key(\"data:text/plain,a\"), None);\n        assert_eq!(key(\"about:blank\"), None);\n    }\n\n    #[test]\n    fn legacy_requested_site_key_retains_same_site_reuse() {\n        let key = |s: &str| urn_requested_loop_key(&ServoUrl::parse(s).unwrap(), false);\n        let base = key(\"https://example.com/a\");\n        assert!(base.is_some());\n        assert_eq!(base, key(\"https://sub.example.com:8443/b\"));\n    }\n}\n\n/// A browsing context group.\n"
+        ],
+        [
+          "        host: &Host,\n        webview_id: &WebViewId,\n        is_private: bool,",
+          "        host: &UrnLoopKey,\n        webview_id: &WebViewId,\n        is_private: bool,"
+        ],
+        [
+          "fn set_event_loop(&mut self, event_loop: &Rc<EventLoop>, host: Host, webview_id: &WebViewId)",
+          "fn set_event_loop(&mut self, event_loop: &Rc<EventLoop>, host: UrnLoopKey, webview_id: &WebViewId)"
+        ],
+        [
+          "        registered_domain_name: &Option<Host>,\n        is_private: bool,",
+          "        registered_domain_name: &Option<UrnLoopKey>,\n        is_private: bool,"
+        ],
+        [
+          "            registered_domain_name(&load_data.url)\n        };",
+          "            urn_requested_loop_key(&load_data.url, option_env!(\"URN_EXPERIMENTAL_ORIGIN_ALLOCATION\") == Some(\"1\"))\n        };"
+        ]
+      ]
+    },
+    {
+      "path": "components/script/dom/document/document.rs",
+      "upstream_blob": "b0a3f874b5ce9cdfddea4e8a617d63ec77e5fc75",
+      "replacements": [
+        [
+          "    fn SetDomain(&self, value: DOMString) -> ErrorResult {\n",
+          "    fn SetDomain(&self, value: DOMString) -> ErrorResult {\n        // Opt-in exact-origin event-loop experiment cannot support domain relaxation.\n        if option_env!(\"URN_EXPERIMENTAL_ORIGIN_ALLOCATION\") == Some(\"1\") {\n            return Err(Error::Security(Some(\"document.domain is disabled in experimental origin allocation\".into())));\n        }\n"
+        ]
+      ]
+    },
+    {
+      "path": "components/script/event_loop/script_thread.rs",
+      "upstream_blob": "0519cea753e6ab2a872a21aee66606abfe1ba222",
+      "replacements": [
+        [
+          "    fn handle_navigation_response(\n",
+          "    // Strict allocation deliberately rejects cross-origin navigation\n    // redirects rather than replaying a potentially non-idempotent request\n    // in another renderer. A trusted network-side origin lock is still needed.\n    fn urn_reject_navigation_response(&self, pipeline_id: PipelineId, message: &FetchResponseMsg) -> bool {\n        if option_env!(\"URN_EXPERIMENTAL_ORIGIN_ALLOCATION\") != Some(\"1\") {\n            return false;\n        }\n        let FetchResponseMsg::ProcessResponse(_, Ok(response)) = message else {\n            return false;\n        };\n        let metadata = response.metadata();\n        let mut loads = self.incomplete_loads.borrow_mut();\n        let Some(index) = loads.iter().position(|load| load.pipeline_id == pipeline_id) else {\n            return false;\n        };\n        let original = &loads[index].load_data.url;\n        let redirect = NavigationListener::http_redirect_metadata(message)\n            .and_then(|meta| meta.location_url.as_ref())\n            .and_then(|url| url.as_ref().ok());\n        if urn_navigation_url_matches(original, &metadata.final_url)\n            && redirect.is_none_or(|url| urn_navigation_url_matches(original, url))\n        {\n            return false;\n        }\n        let mut load = loads.remove(index);\n        let webview_id = load.webview_id();\n        load.controller.terminate();\n        drop(loads);\n        self.incomplete_parser_contexts.0.borrow_mut()\n            .retain(|(id, _)| *id != pipeline_id);\n        // Existing constellation abort path removes the pending history\n        // change and closes the provisional pipeline. No new Document.\n        let _ = self.senders.pipeline_to_constellation_sender.send((\n            webview_id, pipeline_id, ScriptToConstellationMessage::AbortLoadUrl,\n        ));\n        warn!(\"URN experimental origin guard rejected navigation response\");\n        true\n    }\n\n    fn handle_navigation_response(\n"
+        ],
+        [
+          "        if let Some(metadata) = NavigationListener::http_redirect_metadata(&message) {\n",
+          "        if self.urn_reject_navigation_response(pipeline_id, &message) {\n            return;\n        }\n        if let Some(metadata) = NavigationListener::http_redirect_metadata(&message) {\n"
+        ],
+        [
+          "use servo_url::{ImmutableOrigin, MutableOrigin, OriginSnapshot, ServoUrl};",
+          "use servo_url::{ImmutableOrigin, MutableOrigin, OriginSnapshot, ServoUrl};\n\n// URL tuple equality is meaningful only for HTTP(S). For opaque schemes\n// allow only identical URLs here, not inferred equality of opaque origins.\nfn urn_navigation_url_matches(original: &ServoUrl, candidate: &ServoUrl) -> bool {\n    match (original.scheme(), candidate.scheme()) {\n        (\"http\" | \"https\", \"http\" | \"https\") => original.origin() == candidate.origin(),\n        (\"http\" | \"https\", _) | (_, \"http\" | \"https\") => false,\n        _ => original == candidate,\n    }\n}\n\n#[cfg(test)]\nmod urn_navigation_origin_tests {\n    use super::*;\n\n    #[test]\n    fn rejects_cross_origin_scheme_port_host_and_opaque_transitions() {\n        let base = ServoUrl::parse(\"https://example.invalid/start\").unwrap();\n        for (url, allowed) in [\n            (\"https://example.invalid/next\", true),\n            (\"https://example.invalid:443/next\", true),\n            (\"http://example.invalid/next\", false),\n            (\"https://example.invalid:444/next\", false),\n            (\"https://sub.example.invalid/next\", false),\n            (\"data:text/html,hello\", false),\n        ] {\n            assert_eq!(urn_navigation_url_matches(&base, &ServoUrl::parse(url).unwrap()), allowed);\n        }\n    }\n\n    #[test]\n    fn opaque_urls_do_not_inherit_a_network_allocation() {\n        let original = ServoUrl::parse(\"data:text/plain,a\").unwrap();\n        assert!(urn_navigation_url_matches(&original, &original));\n        assert!(!urn_navigation_url_matches(&original, &ServoUrl::parse(\"data:text/plain,b\").unwrap()));\n        assert!(!urn_navigation_url_matches(&original, &ServoUrl::parse(\"https://example.invalid/\").unwrap()));\n    }\n}\n"
+        ],
+        [
+          "    debugger_paused: Cell<bool>,",
+          "    debugger_paused: Cell<bool>,\n    /// A failed pause permanently revokes execution control for this script thread.\n    debugger_execution_revoked: Cell<bool>,"
+        ],
+        [
+          "                    debugger_paused: Cell::new(false),",
+          "                    debugger_paused: Cell::new(false),\n                    debugger_execution_revoked: Cell::new(false),"
+        ],
+        [
+          "    fn handle_msg_from_devtools(&self, cx: &mut JSContext, msg: DevtoolScriptControlMsg) {\n",
+          "    fn handle_msg_from_devtools(&self, cx: &mut JSContext, msg: DevtoolScriptControlMsg) {\n        if self.debugger_execution_revoked.get() && matches!(&msg,\n            DevtoolScriptControlMsg::SetBreakpoint(..) | DevtoolScriptControlMsg::ClearBreakpoint(..) |\n            DevtoolScriptControlMsg::Interrupt | DevtoolScriptControlMsg::Resume(..)) {\n            return;\n        }\n"
+        ],
+        [
+          "    pub(crate) fn enter_debugger_pause_loop(&self) {\n        self.debugger_paused.set(true);\n\n        #[allow(unsafe_code)]\n        let mut cx = unsafe { js::context::JSContext::from_ptr(js::rust::Runtime::get().unwrap()) };\n\n        while self.debugger_paused.get() {\n            match self.receivers.devtools_server_receiver.recv() {\n                Ok(Ok(msg)) => self.handle_msg_from_devtools(&mut cx, msg),\n                _ => {\n                    self.debugger_paused.set(false);\n                    break;\n                },\n            }\n        }\n    }",
+          "    pub(crate) fn enter_debugger_pause_loop(&self) -> bool {\n        if self.debugger_execution_revoked.get() { return false; }\n        self.debugger_paused.set(true);\n\n        #[allow(unsafe_code)]\n        let mut cx = unsafe { js::context::JSContext::from_ptr(js::rust::Runtime::get().unwrap()) };\n\n        // This is a hard experimental lease, not a connection-liveness proof.\n        // A shared IPC sender can remain alive after its client disappears.\n        // A deadline limits waiting even if unrelated messages keep arriving.\n        let bounded = option_env!(\"URN_EXPERIMENTAL_DEBUG_PAUSE_LEASE\") == Some(\"1\");\n        let deadline = Instant::now() + Duration::from_secs(30);\n        while self.debugger_paused.get() {\n            let message = if bounded {\n                let Some(wait) = urn_pause_wait(deadline, Instant::now(), self.closing.load(Ordering::SeqCst)) else {\n                    break;\n                };\n                match self.receivers.devtools_server_receiver.recv_timeout(wait) {\n                    Ok(message) => Ok(message),\n                    Err(crossbeam_channel::RecvTimeoutError::Timeout) => continue,\n                    Err(crossbeam_channel::RecvTimeoutError::Disconnected) => Err(()),\n                }\n            } else {\n                self.receivers.devtools_server_receiver.recv().map_err(|_| ())\n            };\n            match message {\n                Ok(Ok(msg)) => {\n                    self.handle_msg_from_devtools(&mut cx, msg);\n                    if !self.debugger_paused.get() { return true; }\n                },\n                _ => break,\n            }\n        }\n        // Abnormal exit must not let an old breakpoint re-arm the next pause.\n        self.debugger_paused.set(false);\n        self.debugger_execution_revoked.set(true);\n        false\n    }"
+        ],
+        [
+          "use std::time::{Duration, Instant, SystemTime};",
+          "use std::time::{Duration, Instant, SystemTime};\n\n#[cfg(feature = \"devtools\")]\nfn urn_pause_wait(deadline: Instant, now: Instant, closing: bool) -> Option<Duration> {\n    if closing || now >= deadline { return None; }\n    Some(deadline.duration_since(now).min(Duration::from_millis(100)))\n}\n\n#[cfg(all(test, feature = \"devtools\"))]\nmod urn_pause_lease_tests {\n    use super::*;\n\n    #[test]\n    fn closing_and_expired_leases_end_waiting() {\n        let now = Instant::now();\n        let deadline = now + Duration::from_secs(30);\n        assert_eq!(urn_pause_wait(deadline, now, false), Some(Duration::from_millis(100)));\n        assert_eq!(urn_pause_wait(deadline, deadline - Duration::from_millis(5), false), Some(Duration::from_millis(5)));\n        assert_eq!(urn_pause_wait(deadline, deadline, false), None);\n        assert_eq!(urn_pause_wait(deadline, now, true), None);\n    }\n}"
+        ]
+      ]
+    },
+    {
+      "path": "components/script/dom/debugger/debuggerglobalscope.rs",
+      "upstream_blob": "2b3e54b1822f1fc38276b1867f7334be5693f9bc",
+      "replacements": [
+        [
+          "        pause_reason: &PauseReason,\n    ) {",
+          "        pause_reason: &PauseReason,\n    ) -> bool {"
+        ],
+        [
+          "        if let Some(chan) = self.upcast::<GlobalScope>().devtools_chan() {\n            let msg =\n                ScriptToDevtoolsControlMsg::DebuggerPause(pipeline_id, frame_offset, pause_reason);\n            let _ = chan.send(msg);\n        }\n\n        with_script_thread(|script_thread| {\n            script_thread.enter_debugger_pause_loop();\n        });",
+          "        let Some(chan) = self.upcast::<GlobalScope>().devtools_chan() else {\n            return false;\n        };\n        let msg = ScriptToDevtoolsControlMsg::DebuggerPause(pipeline_id, frame_offset, pause_reason);\n        if chan.send(msg).is_err() { return false; }\n        with_script_thread(|script_thread| script_thread.enter_debugger_pause_loop())"
+        ]
+      ]
+    },
+    {
+      "path": "components/script_bindings/webidls/DebuggerInterruptEvent.webidl",
+      "upstream_blob": "2a1ac27a07db0b967d4265fb952e3afc1789721f",
+      "replacements": [
+        [
+          "    undefined pauseAndRespond(",
+          "    boolean pauseAndRespond("
+        ]
+      ]
+    },
+    {
+      "path": "components/default-resources/resources/debugger.js",
+      "upstream_blob": "85b1a62e3f66d05e4dd0d4d998ed641baba8a04e",
+      "replacements": [
+        [
+          "let debuggerPaused = false;",
+          "let debuggerPaused = false;\n// A failed native pause is terminal for execution controls in this debugger global.\nlet urnExecutionRevoked = false;"
+        ],
+        [
+          "    if (debuggerPaused) {\n        return undefined;\n    }",
+          "    if (debuggerPaused || urnExecutionRevoked) {\n        return undefined;\n    }"
+        ],
+        [
+          "        pauseAndRespond(\n            pipelineId,\n            frameOffset,\n            pauseReason\n        );",
+          "        if (!pauseAndRespond(\n            pipelineId,\n            frameOffset,\n            pauseReason\n        )) {\n            // A transport failure or lease expiry must not repeatedly freeze\n            // the renderer at old breakpoint or stepping hooks. This does not\n            // grant another document ownership of the debugger.\n            urnExecutionRevoked = true;\n            dbg.onEnterFrame = undefined;\n            clearSteppingHooks(frame);\n            suspendedFrame = null;\n            lastPauseLocation = null;\n        }"
+        ],
+        [
+          "addEventListener(\"setBreakpoint\", event => {\n",
+          "addEventListener(\"setBreakpoint\", event => {\n    if (urnExecutionRevoked) return;\n"
+        ],
+        [
+          "addEventListener(\"clearBreakpoint\", event => {\n",
+          "addEventListener(\"clearBreakpoint\", event => {\n    if (urnExecutionRevoked) return;\n"
+        ],
+        [
+          "addEventListener(\"interrupt\", event => {\n",
+          "addEventListener(\"interrupt\", event => {\n    if (urnExecutionRevoked) return;\n"
+        ],
+        [
+          "addEventListener(\"resume\", event => {\n",
+          "addEventListener(\"resume\", event => {\n    if (urnExecutionRevoked) return;\n"
+        ]
+      ]
+    }
+  ]
+}

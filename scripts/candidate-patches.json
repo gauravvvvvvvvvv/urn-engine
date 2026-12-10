@@ -10,8 +10,8 @@
       "blob": "9a3831e7a7fa8eb3294129c5d2da3fbf660e3696"
     },
     {
-      "path": "upstream/patches/navigation-origin-guard/changes.json",
-      "blob": "95494f19ce73aa8722d288728518daa5d0833942"
+      "path": "upstream/patches/debugger-pause-recovery/changes.json",
+      "blob": "ae9dba922ea9d601c86088d03039e61420b7f872"
     },
     {
       "path": "upstream/patches/original-fetch-stream/changes.json",
@@ -85,7 +85,10 @@
       "path": "components/storage/Cargo.toml",
       "upstream_blob": "2eb40cfca7145fd4806345d2e4ed72778d9ecf31",
       "replacements": [
-        ["[dependencies]\n", "[features]\nurn-profile-isolation = []\n\n[dependencies]\n"]
+        [
+          "[dependencies]\n",
+          "[features]\nurn-profile-isolation = []\n\n[dependencies]\n"
+        ]
       ]
     },
     {
