@@ -1,0 +1,103 @@
+{
+  "revision": "4e136d8ef31b7c4748fbfac606ca463f3efd7537",
+  "manifests": [
+    {
+      "path": "upstream/patches/host-download-api/changes.json",
+      "blob": "9177798506888abd90c7e1c1a3b5ccc1fd8c5949"
+    },
+    {
+      "path": "upstream/patches/local-actor-transport/changes.json",
+      "blob": "9a3831e7a7fa8eb3294129c5d2da3fbf660e3696"
+    },
+    {
+      "path": "upstream/patches/navigation-origin-guard/changes.json",
+      "blob": "95494f19ce73aa8722d288728518daa5d0833942"
+    },
+    {
+      "path": "upstream/patches/original-fetch-stream/changes.json",
+      "blob": "4ecee5c40ebfffe349ed31f6ef05ecc0069026a4"
+    },
+    {
+      "path": "upstream/patches/response-metadata/changes.json",
+      "blob": "3efe5e780c4b3751480fcfda67b8de2d15c3aa9b"
+    },
+    {
+      "path": "upstream/patches/synthetic-autofill-transport/changes.json",
+      "blob": "e66ba3b0ebefd7773576cba38c6ce5ac62deefcb"
+    },
+    {
+      "path": "upstream/patches/webrender-alpha-mask/changes.json",
+      "blob": "11271654257aa36013d7866ba9159bf1f9ac04c9"
+    }
+  ],
+  "overlays": [
+    {
+      "path": "components/net/http_loader.rs",
+      "vendor": "upstream/vendor/servo-net-0.8.0/http_loader.rs",
+      "vendor_blob": "e50c80efa504ebfa54b5ad8de4be3e1f5314b6e4",
+      "upstream_blob": "b3bf8cedf0a46486fe0bd1ff919f7f50e029b098"
+    },
+    {
+      "path": "components/net/lib.rs",
+      "vendor": "upstream/vendor/servo-net-0.8.0/lib.rs",
+      "vendor_blob": "a76220fcc2026d3d1d69849329572f991c41f870",
+      "upstream_blob": "c5ca178e897315d341daf724ea7da972cf5beb97"
+    },
+    {
+      "path": "components/net/request_interceptor.rs",
+      "vendor": "upstream/vendor/servo-net-0.8.0/request_interceptor.rs",
+      "vendor_blob": "13dcfb4bb5a244b2edbe7d3cbef0397136e4d5a8",
+      "upstream_blob": "200720227fdc4bc579d268398bba59acbfb32188"
+    },
+    {
+      "path": "components/net/resource_thread.rs",
+      "vendor": "upstream/vendor/servo-net-0.8.0/resource_thread.rs",
+      "vendor_blob": "48dcb19309d3cad7f20dec410c1d73fab10be2fb",
+      "upstream_blob": "897cc0da852032b3a1167618cb585dc4c092a8b6"
+    },
+    {
+      "path": "components/net/urn_content_blocking.rs",
+      "vendor": "upstream/vendor/servo-net-0.8.0/urn_content_blocking.rs",
+      "vendor_blob": "b4746aac20cf20770fae061bf461321c1504f156",
+      "upstream_blob": null
+    },
+    {
+      "path": "components/constellation/process_manager.rs",
+      "vendor": "upstream/vendor/servo-constellation-0.8.0/process_manager.rs",
+      "vendor_blob": "f787eea31dfd765b768118c9985b306ee4526579",
+      "upstream_blob": "0701d08243db2e286ac6d67220b32db5fd7c1e61"
+    },
+    {
+      "path": "components/constellation/sandboxing.rs",
+      "vendor": "upstream/vendor/servo-constellation-0.8.0/sandboxing.rs",
+      "vendor_blob": "abf8a0eb45ce60baca3bfa9c9b347ff4eef259a2",
+      "upstream_blob": "1dc7ccbf14acfce4e83d82793d4f45bbe375d0e8"
+    }
+  ],
+  "cargo": [
+    {
+      "path": "components/net/Cargo.toml",
+      "upstream_blob": "9acc21eae5259900f70fffc12f6ab1501de763f6",
+      "replacements": [
+        [
+          "[features]\n",
+          "[features]\nurn-content-blocking = [\"dep:adblock\"]\n"
+        ],
+        [
+          "[dependencies]\n",
+          "[dependencies]\nadblock = { version = \"=0.13.6\", optional = true, default-features = false, features = [\"embedded-domain-resolver\", \"full-regex-handling\"] }\n"
+        ]
+      ]
+    },
+    {
+      "path": "components/constellation/Cargo.toml",
+      "upstream_blob": "ca92b829bd4352f49163c85f83264ffc6c2f698c",
+      "replacements": [
+        [
+          "gaol = { workspace = true }\n",
+          "gaol = { workspace = true }\n\n[target.'cfg(windows)'.dependencies.urn-engine-sandbox]\npath = \"@URN_SANDBOX_PATH@\"\n"
+        ]
+      ]
+    }
+  ]
+}
