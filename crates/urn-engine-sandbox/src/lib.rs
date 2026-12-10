@@ -2,3 +2,8 @@
 
 #[cfg(windows)]
 pub mod process;
+
+// Compile the transport-independent policy on all targets.
+pub mod broker_policy;
+#[cfg(windows)]
+pub mod handle_broker;
