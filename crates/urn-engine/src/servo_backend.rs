@@ -79,6 +79,9 @@ struct ServoSession {
     // Drop WebViews before Servo, and destroy the surface before its native window.
     // Cancel outstanding menu responders before the views and Servo shut down.
     menus: Menus,
+    histories: Rc<RefCell<BTreeMap<ViewId, crate::UrlHistory>>>,
+    #[cfg(feature = "url-session-restore")]
+    history_restores: BTreeMap<ViewId, std::sync::mpsc::Receiver<bool>>,
     views: BTreeMap<ViewId, (WebView, Viewport)>,
     #[cfg(feature = "local-debugger")]
     debugger: Option<crate::debugger::LocalDebugger>,
@@ -214,6 +217,9 @@ impl ServoSession {
         }));
         Ok(Self {
             views: BTreeMap::new(),
+            histories: Rc::new(RefCell::new(BTreeMap::new())),
+            #[cfg(feature = "url-session-restore")]
+            history_restores: BTreeMap::new(),
             servo,
             #[cfg(feature = "local-debugger")]
             debugger,
@@ -261,7 +267,9 @@ impl ServoSession {
         &mut self,
         viewport: Viewport,
         surface: Rc<dyn RenderingContext>,
+        initial_url: Option<&Url>,
     ) -> Result<ViewId, EngineError> {
+        if initial_url.is_some_and(|url| !self.policy.allows_url(url)) { return Err(EngineError::NavigationDenied); }
         surface
             .make_current()
             .map_err(|_| EngineError::BackendFailed("selecting view surface"))?;
@@ -270,7 +278,7 @@ impl ServoSession {
             .next_view
             .checked_add(1)
             .ok_or(EngineError::BackendFailed("allocating a view ID"))?;
-        let view = WebViewBuilder::new(&self.servo, surface)
+        let builder = WebViewBuilder::new(&self.servo, surface)
             .hidpi_scale_factor(Scale::new(viewport.scale()))
             .delegate(Rc::new(ViewDelegate {
                 id,
@@ -280,8 +288,10 @@ impl ServoSession {
                 native_context_menus: self.native_context_menus,
                 policy: self.policy.clone(),
                 observe_requests: self.observe_requests.clone(),
-            }))
-            .build();
+                histories: self.histories.clone(),
+            }));
+        let builder = if let Some(url) = initial_url { builder.url(url.clone()) } else { builder };
+        let view = builder.build();
         view.hide();
         self.views.insert(id, (view, viewport));
         Ok(id)
@@ -443,7 +453,44 @@ impl Session for ServoSession {
     }
 
     fn create_view(&mut self, viewport: Viewport) -> Result<ViewId, EngineError> {
-        self.create_on_surface(viewport, self.surface.clone())
+        self.create_on_surface(viewport, self.surface.clone(), None)
+    }
+
+    fn create_view_at(&mut self, viewport: Viewport, url: &Url) -> Result<ViewId, EngineError> {
+        self.create_on_surface(viewport, self.surface.clone(), Some(url))
+    }
+
+    fn history_snapshot(&self, id: ViewId) -> Option<crate::UrlHistory> {
+        self.views.get(&id)?;
+        self.histories.borrow().get(&id).cloned()
+    }
+
+    #[cfg(feature = "url-session-restore")]
+    fn restore_url_history(&mut self, id: ViewId, history: &crate::UrlHistory) -> Result<(), EngineError> {
+        if !self.policy.is_controlled_loopback() || !history.valid_for(&self.policy)
+            || self.pending_navigation.contains_key(&id) || self.history_restores.contains_key(&id) {
+            return Err(EngineError::InvalidInput);
+        }
+        let view = self.view(id)?;
+        if view.url().as_ref() != history.entries.get(history.current) {
+            return Err(EngineError::NavigationDenied);
+        }
+        let response = view.urn_restore_url_session_history(history.entries.clone(), history.current);
+        self.history_restores.insert(id, response);
+        Ok(())
+    }
+
+    #[cfg(feature = "url-session-restore")]
+    fn history_restore_result(&mut self, id: ViewId) -> Result<Option<bool>, EngineError> {
+        self.view(id)?;
+        let Some(response) = self.history_restores.get(&id) else { return Err(EngineError::InvalidInput); };
+        let result = match response.try_recv() {
+            Ok(restored) => restored,
+            Err(std::sync::mpsc::TryRecvError::Empty) => return Ok(None),
+            Err(std::sync::mpsc::TryRecvError::Disconnected) => false,
+        };
+        self.history_restores.remove(&id);
+        Ok(Some(result))
     }
 
     fn create_offscreen_auxiliary(&mut self, viewport: Viewport) -> Result<ViewId, EngineError> {
@@ -452,7 +499,7 @@ impl Session for ServoSession {
             servo::SoftwareRenderingContext::new(physical_size(viewport))
                 .map_err(|_| EngineError::BackendFailed("auxiliary software surface"))?,
         );
-        let id = self.create_on_surface(viewport, surface.clone())?;
+        let id = self.create_on_surface(viewport, surface.clone(), None)?;
         self.auxiliary.insert(
             id,
             AuxiliarySurface {
@@ -482,7 +529,7 @@ impl Session for ServoSession {
             )
             .map_err(|_| EngineError::BackendFailed("auxiliary GPU surface"))?,
         );
-        let id = self.create_on_surface(viewport, surface.clone())?;
+        let id = self.create_on_surface(viewport, surface.clone(), None)?;
         self.auxiliary.insert(
             id,
             AuxiliarySurface {
@@ -543,6 +590,9 @@ impl Session for ServoSession {
         }
         self.pending_navigation.remove(&id);
         self.views.remove(&id);
+        self.histories.borrow_mut().remove(&id);
+        #[cfg(feature = "url-session-restore")]
+        self.history_restores.remove(&id);
         self.auxiliary.remove(&id);
         self.events
             .borrow_mut()
@@ -1054,6 +1104,7 @@ impl servo::ServoDelegate for EngineDelegate {
 
 struct ViewDelegate {
     id: ViewId,
+    histories: Rc<RefCell<BTreeMap<ViewId, crate::UrlHistory>>>,
     events: Events,
     menus: Menus,
     next_menu: Rc<Cell<u64>>,
@@ -1125,10 +1176,17 @@ impl servo::WebViewDelegate for ViewDelegate {
     }
 
     fn notify_history_changed(&self, _: WebView, entries: Vec<Url>, current: usize) {
-        self.emit(ViewEvent::HistoryChanged {
-            back: current > 0,
-            forward: current.saturating_add(1) < entries.len(),
-        });
+        let back = current > 0;
+        let forward = current.saturating_add(1) < entries.len();
+        // Retain history only in the explicitly controlled preview policy.
+        if self.policy.is_controlled_loopback() {
+            let mut histories = self.histories.borrow_mut();
+            match crate::UrlHistory::bounded(entries, current, &self.policy) {
+                Some(history) => { histories.insert(self.id, history); },
+                None => { histories.remove(&self.id); },
+            }
+        }
+        self.emit(ViewEvent::HistoryChanged { back, forward });
     }
 
     fn notify_load_status_changed(&self, _: WebView, status: servo::LoadStatus) {
