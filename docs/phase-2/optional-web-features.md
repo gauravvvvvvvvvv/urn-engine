@@ -60,3 +60,7 @@ Use `http://127.0.0.1:8000/media-graphics.html?video=1`. Do not commit the gener
 - GPU correctness, GPU resource isolation and loss handling, upstream WPT comparisons, security review and measured performance.
 - Complete third-party distribution inventory and updated security audit. No DRM or proprietary codec licensing claim.
 - Renderer token confinement remains absent. Use trusted loopback fixtures only.
+
+## Runtime preference integration
+
+The companion engine explicitly opts into IndexedDB when built with persistent-profile, WebGL2 with webgl, and WebGPU with webgpu. These fields exist in the pinned Servo Preferences type and default to false upstream. A persistent-profile build must run the cross-process profile acceptance test (including temporary and distinct-profile isolation) before any storage release claim. WebGL2 and WebGPU still require real GPU readback tests. WebRTC and service-worker preferences remain disabled until their permission, lifecycle and runtime gates are integrated.

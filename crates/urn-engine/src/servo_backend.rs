@@ -150,6 +150,11 @@ impl ServoSession {
         };
         let prefs = servo::Preferences {
             network_local_directory_listing_enabled: false,
+            // These upstream APIs are disabled by default in Servo 0.8.
+            // Expose them only in explicitly feature-enabled development builds.
+            dom_indexeddb_enabled: cfg!(feature = "persistent-profile"),
+            dom_webgl2_enabled: cfg!(feature = "webgl"),
+            dom_webgpu_enabled: cfg!(feature = "webgpu"),
             #[cfg(feature = "local-debugger")]
             devtools_server_enabled: false,
             ..Default::default()
