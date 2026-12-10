@@ -77,6 +77,8 @@ struct AuxiliarySurface {
 
 struct ServoSession {
     // Drop WebViews before Servo, and destroy the surface before its native window.
+    // Cancel outstanding menu responders before the views and Servo shut down.
+    menus: Menus,
     views: BTreeMap<ViewId, (WebView, Viewport)>,
     #[cfg(feature = "local-debugger")]
     debugger: Option<crate::debugger::LocalDebugger>,
@@ -92,7 +94,6 @@ struct ServoSession {
     next_view: u64,
     next_navigation: u64,
     events: Events,
-    menus: Menus,
     next_menu: Rc<Cell<u64>>,
     native_context_menus: bool,
     policy: Rc<RequestPolicy>,
@@ -100,6 +101,10 @@ struct ServoSession {
     experimental_multiprocess: bool,
     // Retain the profile writer lock until after view and Servo teardown.
     _profile: Option<ProfileDirectory>,
+}
+
+impl Drop for ServoSession {
+    fn drop(&mut self) { self.menus.borrow_mut().clear(); }
 }
 
 impl ServoSession {
@@ -1111,10 +1116,12 @@ impl servo::WebViewDelegate for ViewDelegate {
     }
 
     fn notify_crashed(&self, _: WebView, _: String, _: Option<String>) {
+        self.menus.borrow_mut().remove(&self.id);
         self.emit(ViewEvent::Crashed);
     }
 
     fn notify_closed(&self, _: WebView) {
+        self.menus.borrow_mut().remove(&self.id);
         self.emit(ViewEvent::CloseRequested);
     }
 
