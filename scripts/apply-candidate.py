@@ -48,21 +48,34 @@ def normalize(spec, manifest):
     return PREFIX[spec.get('package', manifest.get('package', 'servo-net'))] + rel
 
 
-def build_patch(engine, source, plan):
+def compose(engine, source, plan, *, from_pinned_tree=False):
     if plan['revision'] != PIN:
         raise ValueError('unexpected revision')
-    originals, outputs, manifest_ranges = {}, {}, {}
+    originals, outputs, patched = {}, {}, {}
+    composed = plan.get('composed_manifests', {})
+    # Shared-file changes require exact reviewed manifest order and disjoint
+    # anchors in the original source, not edits to another manifest's output.
+    anchor_ranges = {}
+    if len({entry['path'] for entry in plan['manifests']}) != len(plan['manifests']):
+        raise ValueError('duplicate selected manifest')
 
     def load(rel, sha):
         if rel not in originals:
-            originals[rel] = checked_read(source, rel, sha)
+            if from_pinned_tree:
+                checked_path(source, rel)
+                data = subprocess.check_output(['git', 'show', f'{PIN}:{rel}'], cwd=source)
+                if blob(data) != sha or not data.endswith(b'\n') or b'\r\n' in data:
+                    raise ValueError('unexpected pinned Git blob: ' + rel)
+                originals[rel] = data.decode('utf-8')
+            else:
+                originals[rel] = checked_read(source, rel, sha)
         elif originals[rel] is None or blob(originals[rel].encode()) != sha:
             raise ValueError('incompatible original blob: ' + rel)
         return outputs.get(rel, originals[rel])
 
     def new_file(rel, data):
         path = checked_path(source, rel)
-        if rel in originals or path.exists() or not data.endswith('\n'):
+        if rel in originals or (not from_pinned_tree and path.exists()) or not data.endswith('\n'):
             raise ValueError('new file collision or invalid data: ' + rel)
         originals[rel], outputs[rel] = None, data
 
@@ -73,29 +86,6 @@ def build_patch(engine, source, plan):
                 raise ValueError('ambiguous or missing anchor: ' + rel)
             data = data.replace(anchor, replacement, 1)
         outputs[rel] = data
-
-    def edit_manifest(rel, sha, replacements):
-        before = load(rel, sha)
-        original = originals[rel]
-        ranges = manifest_ranges.setdefault(rel, [])
-        additions = []
-        for anchor, _ in replacements:
-            if not anchor:
-                raise ValueError('empty manifest anchor: ' + rel)
-            if original.count(anchor) != 1:
-                # A reviewed manifest can refer to text created by an earlier
-                # replacement within itself. It cannot borrow another's edits.
-                if anchor in before:
-                    raise ValueError('manifest anchor does not uniquely match the pinned blob: ' + rel)
-                continue
-            start = original.index(anchor)
-            end = start + len(anchor)
-            if any(start < previous_end and previous_start < end
-                   for previous_start, previous_end in ranges):
-                raise ValueError('overlapping selected manifest anchors: ' + rel)
-            additions.append((start, end))
-        edit(rel, sha, replacements)
-        ranges.extend(additions)
 
     # Existing reviewed content-blocking and sandbox source edits are retained.
     for overlay in plan['overlays']:
@@ -115,10 +105,43 @@ def build_patch(engine, source, plan):
             raise ValueError('manifest revision mismatch')
         for spec in manifest.get('files', [manifest]):
             rel = normalize(spec, manifest)
-            edit_manifest(rel, spec['upstream_blob'], spec['replacements'])
+            prior = patched.setdefault(rel, [])
+            prior.append(entry['path'])
+            if rel in composed:
+                expected = composed[rel]
+                if len(expected) < 2 or prior != expected[:len(prior)]:
+                    raise ValueError('unreviewed shared-file composition: ' + rel)
+                load(rel, spec['upstream_blob'])
+                source_text = originals[rel]
+                ranges = anchor_ranges.setdefault(rel, [])
+                current_ranges = []
+                for anchor, _ in spec['replacements']:
+                    if not anchor:
+                        raise ValueError('empty shared-file anchor: ' + rel)
+                    if source_text.count(anchor) != 1:
+                        # The first reviewed manifest may contain its original
+                        # intentional chained edits; edit() verifies each
+                        # against its sequential output. Additional manifests
+                        # must address unique untouched original anchors.
+                        if len(prior) == 1:
+                            continue
+                        raise ValueError('shared-file anchor not unique in original: ' + rel)
+                    start = source_text.index(anchor)
+                    end = start + len(anchor)
+                    if any(start < right and left < end for left, right in ranges):
+                        raise ValueError('overlapping original anchors: ' + rel)
+                    current_ranges.append((start, end))
+                ranges.extend(current_ranges)
+            elif len(prior) > 1:
+                raise ValueError('overlapping selected manifests: ' + rel)
+            edit(rel, spec['upstream_blob'], spec['replacements'])
         if 'new_file' in manifest:
             spec = manifest['new_file']
             new_file(normalize(spec, manifest), spec['content'])
+
+    for rel, expected in composed.items():
+        if patched.get(rel) != expected:
+            raise ValueError('incomplete shared-file composition: ' + rel)
 
     for spec in plan['cargo']:
         sandbox = engine / 'crates/urn-engine-sandbox'
@@ -131,6 +154,11 @@ def build_patch(engine, source, plan):
                         for a, b in spec['replacements']]
         edit(spec['path'], spec['upstream_blob'], replacements)
 
+    return originals, outputs
+
+
+def build_patch(engine, source, plan):
+    originals, outputs = compose(engine, source, plan)
     parts = []
     for rel, old in sorted(originals.items()):
         new = outputs[rel]
@@ -138,6 +166,19 @@ def build_patch(engine, source, plan):
             raise ValueError('invalid patch output: ' + rel)
         parts.extend(difflib.unified_diff((old or '').splitlines(True), new.splitlines(True), '/dev/null' if old is None else 'a/' + rel, 'b/' + rel))
     return ''.join(parts).encode(), len(originals)
+
+
+def verify_applied(engine, source, plan):
+    originals, outputs = compose(engine, source, plan, from_pinned_tree=True)
+    tracked = subprocess.check_output(['git', 'diff', '--name-only', '-z', PIN], cwd=source)
+    untracked = subprocess.check_output(['git', 'ls-files', '--others', '--exclude-standard', '-z'], cwd=source)
+    changed = set((tracked + untracked).decode('utf-8').split('\0')) - {''}
+    if changed != set(outputs):
+        raise ValueError('unexpected applied source inventory: ' + ', '.join(sorted(changed ^ set(outputs))))
+    for rel, expected in outputs.items():
+        if expected == originals[rel] or checked_path(source, rel).read_bytes() != expected.encode():
+            raise ValueError('applied source differs from the reviewed patch: ' + rel)
+    return len(outputs)
 
 
 def apply(engine, source, plan, write=False):
@@ -187,23 +228,37 @@ class Tests(unittest.TestCase):
             with self.assertRaises(ValueError): apply(e, s, p, True)
             self.assertEqual((s / 'components/net/lib.rs').read_bytes(), b'old\n')
 
-    def test_disjoint_manifests_on_same_blob_compose(self):
+    def test_explicit_disjoint_composition_and_overlap_rejection(self):
         with tempfile.TemporaryDirectory() as d:
             e, s, p = self.fixture(Path(d))
-            path = s / 'components/net/lib.rs'
+            rel = 'components/net/lib.rs'
             original = b'old\nsecond\n'
-            path.write_bytes(original)
-            p['overlays'].clear()
-            p['manifests'].clear()
-            for index, (anchor, replacement) in enumerate([('old', 'new'), ('second', 'last')]):
-                manifest = dict(revision=PIN, path='lib.rs', upstream_blob=blob(original),
-                                replacements=[[anchor, replacement]])
-                name = f'manifest-{index}.json'
-                encoded = (json.dumps(manifest) + '\n').encode()
-                (e / name).write_bytes(encoded)
-                p['manifests'].append(dict(path=name, blob=blob(encoded)))
-            apply(e, s, p, True)
-            self.assertEqual(path.read_bytes(), b'new\nlast\n')
+            (s / rel).write_bytes(original)
+            vendor = b'existing\nold\nsecond\n'
+            (e / 'vendor/lib.rs').write_bytes(vendor)
+            p['overlays'][0].update(upstream_blob=blob(original), vendor_blob=blob(vendor))
+            first = json.loads((e / 'manifest.json').read_text())
+            first['files'][0]['upstream_blob'] = blob(original)
+            data = (json.dumps(first) + '\n').encode()
+            (e / 'manifest.json').write_bytes(data)
+            p['manifests'][0]['blob'] = blob(data)
+            second = dict(revision=PIN, package='servo-net',
+                          files=[dict(path='lib.rs', upstream_blob=blob(original),
+                                      replacements=[['second', 'third']])])
+            data = (json.dumps(second) + '\n').encode()
+            (e / 'second.json').write_bytes(data)
+            p['manifests'].append(dict(path='second.json', blob=blob(data)))
+            with self.assertRaises(ValueError): apply(e, s, p)
+            p['composed_manifests'] = {rel: ['manifest.json', 'second.json']}
+            apply(e, s, p)
+            second['files'][0]['replacements'] = [['old', 'overlap']]
+            data = (json.dumps(second) + '\n').encode()
+            (e / 'second.json').write_bytes(data)
+            p['manifests'][1]['blob'] = blob(data)
+            with self.assertRaisesRegex(ValueError, 'overlapping original anchors'):
+                apply(e, s, p, True)
+            self.assertEqual((s / rel).read_bytes(), original)
+            self.assertFalse((s / 'components/net/added.rs').exists())
 
     def test_modified_vendor_and_unsafe_path_rejected(self):
         with tempfile.TemporaryDirectory() as d:
@@ -218,7 +273,9 @@ class Tests(unittest.TestCase):
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--source', type=Path)
-    parser.add_argument('--apply', action='store_true')
+    action = parser.add_mutually_exclusive_group()
+    action.add_argument('--apply', action='store_true')
+    action.add_argument('--verify-applied', action='store_true')
     parser.add_argument('--self-test', action='store_true')
     args = parser.parse_args()
     if args.self_test:
@@ -230,6 +287,9 @@ def main():
         raise ValueError('checkout revision mismatch')
     engine = Path(__file__).resolve().parent.parent
     plan = json.loads(Path(__file__).with_name('candidate-patches.json').read_text(encoding='utf-8'))
+    if args.verify_applied:
+        print(f'{verify_applied(engine, source, plan)} reviewed source files verified in place')
+        return 0
     digest, count = apply(engine, source, plan, args.apply)
     print(f'{count} files; patch SHA256 {digest}; ' + ('applied' if args.apply else 'dry run'))
     return 0
