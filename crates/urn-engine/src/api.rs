@@ -398,7 +398,41 @@ pub enum AutoDownloadEvent {
     Failed,
 }
 
+/// Bounded projection of Servo's actual joint session history. URL-only:
+/// no serialized POST bodies, script state or live documents.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct UrlHistory {
+    pub entries: Vec<Url>,
+    pub current: usize,
+}
+impl UrlHistory {
+    pub fn valid_for(&self, policy: &RequestPolicy) -> bool {
+        !self.entries.is_empty() && self.entries.len() <= 64 && self.current < self.entries.len()
+            && self.entries.iter().all(|url| url.as_str().len() <= 16384 && policy.allows_url(url))
+    }
+    /// Retain at most 64 contiguous entries around the actual selected index.
+    pub fn bounded(entries: Vec<Url>, current: usize, policy: &RequestPolicy) -> Option<Self> {
+        if current >= entries.len() { return None; }
+        let start = current.saturating_sub(32).min(entries.len().saturating_sub(64));
+        let result = Self { entries: entries.into_iter().skip(start).take(64).collect(), current: current - start };
+        result.valid_for(policy).then_some(result)
+    }
+}
+
 pub trait Session {
+    fn create_view_at(&mut self, _viewport: Viewport, _url: &Url) -> Result<ViewId, EngineError> {
+        Err(EngineError::Unsupported)
+    }
+    fn history_snapshot(&self, _id: ViewId) -> Option<UrlHistory> { None }
+    #[cfg(feature = "url-session-restore")]
+    fn restore_url_history(&mut self, _id: ViewId, _history: &UrlHistory) -> Result<(), EngineError> {
+        Err(EngineError::Unsupported)
+    }
+    #[cfg(feature = "url-session-restore")]
+    fn history_restore_result(&mut self, _id: ViewId) -> Result<Option<bool>, EngineError> {
+        Err(EngineError::Unsupported)
+    }
+
     /// Explicit host opt-in, restricted to the controlled loopback policy.
     /// A visible view is required for admitting new navigation attachments.
     #[cfg(all(windows, feature = "owned-download"))]
