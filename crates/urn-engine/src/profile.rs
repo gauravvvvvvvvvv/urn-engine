@@ -39,7 +39,8 @@ impl ProfileDirectory {
         match File::open(&marker) {
             Ok(file) => {
                 let mut bytes = Vec::new();
-                file.take((FORMAT.len() + 1) as u64).read_to_end(&mut bytes)?;
+                file.take((FORMAT.len() + 1) as u64)
+                    .read_to_end(&mut bytes)?;
                 if bytes != FORMAT {
                     return Err(invalid("unknown URN profile format"));
                 }
@@ -50,7 +51,10 @@ impl ProfileDirectory {
                         return Err(invalid("refusing to adopt a nonempty directory"));
                     }
                 }
-                let mut file = OpenOptions::new().write(true).create_new(true).open(marker)?;
+                let mut file = OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(marker)?;
                 file.write_all(FORMAT)?;
                 file.sync_all()?;
             }
@@ -70,7 +74,10 @@ mod tests {
     use std::time::{SystemTime, UNIX_EPOCH};
 
     fn directory() -> PathBuf {
-        let nonce = SystemTime::now().duration_since(UNIX_EPOCH).unwrap().as_nanos();
+        let nonce = SystemTime::now()
+            .duration_since(UNIX_EPOCH)
+            .unwrap()
+            .as_nanos();
         let path = std::env::temp_dir().join(format!("urn-profile-{}-{nonce}", std::process::id()));
         fs::create_dir(&path).unwrap();
         path

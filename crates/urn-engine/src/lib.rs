@@ -10,16 +10,16 @@ mod api;
 mod debugger;
 #[cfg(feature = "local-debugger")]
 mod document_inspector;
+pub use api::*;
 #[cfg(feature = "local-debugger")]
 pub use debugger::DebugAction;
-pub use api::*;
 #[cfg(any(test, all(windows, feature = "servo-backend")))]
 mod dom_outline;
 
 #[cfg(all(feature = "servo-backend", windows))]
-mod servo_backend;
-#[cfg(all(feature = "servo-backend", windows))]
 mod profile;
+#[cfg(all(feature = "servo-backend", windows))]
+mod servo_backend;
 #[cfg(all(feature = "servo-backend", windows))]
 pub use servo_backend::{start_offscreen, start_windowed};
 

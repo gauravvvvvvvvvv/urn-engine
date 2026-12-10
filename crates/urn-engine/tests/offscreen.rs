@@ -78,28 +78,49 @@ impl Fixture {
                 let mut headers = String::new();
                 let mut content_type = "text/html; charset=utf-8";
                 let body = match path {
-                    "/metadata-gate" => String::from(r#"<!doctype html><title>metadata pending</title><script>fetch('/metadata-missing?token=synthetic-private').then(r=>r.text()).then(()=>document.title='metadata complete')</script>"#),
+                    "/metadata-gate" => String::from(
+                        r#"<!doctype html><title>metadata pending</title><script>fetch('/metadata-missing?token=synthetic-private').then(r=>r.text()).then(()=>document.title='metadata complete')</script>"#,
+                    ),
                     "/metadata-missing?token=synthetic-private" => {
                         status = "404 Not Found";
                         headers = String::from("X-Private: synthetic-private\r\n");
                         String::from("synthetic-body")
                     }
-                    "/dom-outline" => String::from(r#"<!doctype html><title>DOM outline fixture</title><main><input value="synthetic-secret"><p>synthetic-secret</p></main>"#),
+                    "/dom-outline" => String::from(
+                        r#"<!doctype html><title>DOM outline fixture</title><main><input value="synthetic-secret"><p>synthetic-secret</p></main>"#,
+                    ),
                     "/data-write" => {
                         headers = String::from("Set-Cookie: urn_clear=A; Path=/; Max-Age=3600\r\n");
-                        String::from(r#"<!doctype html><title>pending</title><script>localStorage.setItem('urn_clear','A');sessionStorage.setItem('urn_clear','A');document.title='data-'+localStorage.getItem('urn_clear')+sessionStorage.getItem('urn_clear')+(document.cookie.includes('urn_clear=A')?'A':'X');</script>"#)
+                        String::from(
+                            r#"<!doctype html><title>pending</title><script>localStorage.setItem('urn_clear','A');sessionStorage.setItem('urn_clear','A');document.title='data-'+localStorage.getItem('urn_clear')+sessionStorage.getItem('urn_clear')+(document.cookie.includes('urn_clear=A')?'A':'X');</script>"#,
+                        )
                     }
-                    "/data-read" => String::from(r#"<!doctype html><title>pending</title><script>document.title='data-'+(localStorage.getItem('urn_clear')||'X')+(sessionStorage.getItem('urn_clear')||'X')+(document.cookie.includes('urn_clear=A')?'A':'X');</script>"#),
-                    "/stable-state" => String::from(r#"<!doctype html><title>count-0</title><style>body,html{margin:0;width:100%;height:100%}button{width:100%;height:100%}</style><button onclick="document.title='count-'+(++window.clicks)">Increment</button><script>window.clicks=0</script>"#),
-                    "/split-left" => String::from(r#"<!doctype html><title>left pending</title><style>html,body{margin:0;background:rgb(24,130,45)}</style><script>document.title='left-'+(6*7);</script>"#),
-                    "/split-right" => String::from(r#"<!doctype html><title>right pending</title><style>html,body{margin:0;background:rgb(44,77,190)}</style><script>document.title='right-'+(6*7);</script>"#),
-                    "/urn-inspector-document" => String::from(r#"<!doctype html><title>inspector pending</title><script src="/urn-inspector-script.js?token=synthetic"></script>"#),
+                    "/data-read" => String::from(
+                        r#"<!doctype html><title>pending</title><script>document.title='data-'+(localStorage.getItem('urn_clear')||'X')+(sessionStorage.getItem('urn_clear')||'X')+(document.cookie.includes('urn_clear=A')?'A':'X');</script>"#,
+                    ),
+                    "/stable-state" => String::from(
+                        r#"<!doctype html><title>count-0</title><style>body,html{margin:0;width:100%;height:100%}button{width:100%;height:100%}</style><button onclick="document.title='count-'+(++window.clicks)">Increment</button><script>window.clicks=0</script>"#,
+                    ),
+                    "/split-left" => String::from(
+                        r#"<!doctype html><title>left pending</title><style>html,body{margin:0;background:rgb(24,130,45)}</style><script>document.title='left-'+(6*7);</script>"#,
+                    ),
+                    "/split-right" => String::from(
+                        r#"<!doctype html><title>right pending</title><style>html,body{margin:0;background:rgb(44,77,190)}</style><script>document.title='right-'+(6*7);</script>"#,
+                    ),
+                    "/urn-inspector-document" => String::from(
+                        r#"<!doctype html><title>inspector pending</title><script src="/urn-inspector-script.js?token=synthetic"></script>"#,
+                    ),
                     "/urn-inspector-script.js?token=synthetic" => {
                         content_type = "text/javascript";
                         String::from("document.title = 'inspector ready';")
                     }
-                    "/urn-alpha-mask" => include_str!("../../../tests/fixtures/rendering/urn-alpha-mask.html").into(),
-                    "/urn-mask-geometry" => include_str!("../../../tests/fixtures/rendering/urn-mask-geometry.html").into(),
+                    "/urn-alpha-mask" => {
+                        include_str!("../../../tests/fixtures/rendering/urn-alpha-mask.html").into()
+                    }
+                    "/urn-mask-geometry" => {
+                        include_str!("../../../tests/fixtures/rendering/urn-mask-geometry.html")
+                            .into()
+                    }
                     "/icons" => include_str!("../../../tests/fixtures/rendering/icons.html").into(),
                     "/half.svg" => {
                         content_type = "image/svg+xml";
@@ -121,8 +142,10 @@ impl Fixture {
                         String::new()
                     }
                     path if path.starts_with("/urn-cross-origin-redirect?port=") => {
-                        let destination = path.strip_prefix("/urn-cross-origin-redirect?port=")
-                            .and_then(|value| value.parse::<u16>().ok()).unwrap();
+                        let destination = path
+                            .strip_prefix("/urn-cross-origin-redirect?port=")
+                            .and_then(|value| value.parse::<u16>().ok())
+                            .unwrap();
                         redirect_count.fetch_add(1, Ordering::Relaxed);
                         status = "302 Found";
                         headers = format!("Location: http://127.0.0.1:{destination}/second\r\n");
@@ -325,7 +348,11 @@ fn real_servo_loads_blocks_paints_and_manages_views() {
             policy,
             #[cfg(feature = "local-debugger")]
             document_inspector_confirmed: std::env::var_os("URN_DOCUMENT_INSPECTOR_TEST").is_some(),
-            independent_surface_limit: if std::env::var_os("URN_STABLE_SURFACE_TEST").is_some() { Some(3) } else { None },
+            independent_surface_limit: if std::env::var_os("URN_STABLE_SURFACE_TEST").is_some() {
+                Some(3)
+            } else {
+                None
+            },
             ..Default::default()
         },
         viewport,
@@ -523,16 +550,29 @@ fn real_servo_loads_blocks_paints_and_manages_views() {
     let right = session.create_offscreen_auxiliary(right_size).unwrap();
     assert_ne!(right, icon_view);
     assert_eq!(session.present(right), Err(EngineError::HiddenView));
-    if std::env::var_os("URN_STABLE_SURFACE_TEST").is_none() { assert!(session.create_offscreen_auxiliary(right_size).is_err()); }
-    assert_eq!(session.show(Some(right)), Err(EngineError::InvalidView(right)));
+    if std::env::var_os("URN_STABLE_SURFACE_TEST").is_none() {
+        assert!(session.create_offscreen_auxiliary(right_size).is_err());
+    }
+    assert_eq!(
+        session.show(Some(right)),
+        Err(EngineError::InvalidView(right))
+    );
     session.resize(icon_view, viewport).unwrap();
     session.show_auxiliary(right, true).unwrap();
-    session.navigate(icon_view, &fixture.url("/split-left")).unwrap();
-    session.navigate(right, &fixture.url("/split-right")).unwrap();
+    session
+        .navigate(icon_view, &fixture.url("/split-left"))
+        .unwrap();
+    session
+        .navigate(right, &fixture.url("/split-right"))
+        .unwrap();
     let mut left_ready = false;
     let mut right_ready = false;
     wait_for(&mut session, "two independently loaded views", |event| {
-        if let Event::View { id, event: ViewEvent::TitleChanged(Some(title)) } = event {
+        if let Event::View {
+            id,
+            event: ViewEvent::TitleChanged(Some(title)),
+        } = event
+        {
             left_ready |= id == icon_view && title == "left-42";
             right_ready |= id == right && title == "right-42";
         }
@@ -546,34 +586,51 @@ fn real_servo_loads_blocks_paints_and_manages_views() {
     session.request_screenshot(right).unwrap();
     let mut left_painted = false;
     let mut right_painted = false;
-    wait_for(&mut session, "independent surface dimensions and pixels", |event| {
-        if let Event::View { id, event: ViewEvent::Screenshot(result) } = event {
-            let (size, expected) = if id == icon_view {
-                (viewport, [24, 130, 45, 255])
-            } else if id == right {
-                (right_size, [44, 77, 190, 255])
-            } else { return false; };
-            let image = result.unwrap();
-            assert_eq!((image.width, image.height), (size.width(), size.height()));
-            let offset = ((image.height / 2 * image.width + image.width / 2) * 4) as usize;
-            assert_eq!(&image.rgba[offset..offset+4], &expected);
-            left_painted |= id == icon_view;
-            right_painted |= id == right;
-        }
-        left_painted && right_painted
-    });
+    wait_for(
+        &mut session,
+        "independent surface dimensions and pixels",
+        |event| {
+            if let Event::View {
+                id,
+                event: ViewEvent::Screenshot(result),
+            } = event
+            {
+                let (size, expected) = if id == icon_view {
+                    (viewport, [24, 130, 45, 255])
+                } else if id == right {
+                    (right_size, [44, 77, 190, 255])
+                } else {
+                    return false;
+                };
+                let image = result.unwrap();
+                assert_eq!((image.width, image.height), (size.width(), size.height()));
+                let offset = ((image.height / 2 * image.width + image.width / 2) * 4) as usize;
+                assert_eq!(&image.rgba[offset..offset + 4], &expected);
+                left_painted |= id == icon_view;
+                right_painted |= id == right;
+            }
+            left_painted && right_painted
+        },
+    );
     #[cfg(feature = "local-debugger")]
     if std::env::var_os("URN_DOCUMENT_INSPECTOR_TEST").is_some() {
-        session.navigate(right, &fixture.url("/urn-inspector-document")).unwrap();
-        wait_for(&mut session, "inspector document loaded", |event| {
-            matches!(event, Event::View { id, event: ViewEvent::LoadState(urn_engine::NavigationState::Complete) } if id == right)
-        });
+        session
+            .navigate(right, &fixture.url("/urn-inspector-document"))
+            .unwrap();
+        wait_for(
+            &mut session,
+            "inspector document loaded",
+            |event| matches!(event, Event::View { id, event: ViewEvent::LoadState(urn_engine::NavigationState::Complete) } if id == right),
+        );
         // A commit notification can reach the actor registry after the
         // host's load-complete callback. Bound all retries by a deadline.
         let deadline = Instant::now() + Duration::from_secs(20);
         let expected = fixture.url("/urn-inspector-script.js").to_string();
         loop {
-            assert!(Instant::now() < deadline, "visible auxiliary source binding not observed");
+            assert!(
+                Instant::now() < deadline,
+                "visible auxiliary source binding not observed"
+            );
             session.poll();
             if !session.document_sources_pending() {
                 session.document_sources_request(right).unwrap();
@@ -591,12 +648,18 @@ fn real_servo_loads_blocks_paints_and_manages_views() {
         session.show_auxiliary(right, false).unwrap();
         let deadline = Instant::now() + Duration::from_secs(7);
         while session.document_sources_pending() {
-            assert!(Instant::now() < deadline, "hidden auxiliary inspector request did not drain");
+            assert!(
+                Instant::now() < deadline,
+                "hidden auxiliary inspector request did not drain"
+            );
             session.poll();
             assert!(!matches!(session.document_sources_poll(), Ok(Some(_))));
             thread::sleep(Duration::from_millis(20));
         }
-        assert_eq!(session.document_sources_request(right), Err(EngineError::HiddenView));
+        assert_eq!(
+            session.document_sources_request(right),
+            Err(EngineError::HiddenView)
+        );
         session.show_auxiliary(right, true).unwrap();
         println!("URN_AUXILIARY_DOCUMENT_INSPECTOR=PASS");
     }
@@ -612,42 +675,64 @@ fn real_servo_loads_blocks_paints_and_manages_views() {
 
     if std::env::var_os("URN_STABLE_SURFACE_TEST").is_some() {
         use urn_engine::{Input, MouseButton, Point};
-        let mut tabs=Vec::new();
+        let mut tabs = Vec::new();
         for _ in 0..3 {
-            let id=session.create_offscreen_auxiliary(viewport).unwrap();
-            session.show_auxiliary(id,true).unwrap();
-            session.navigate(id,&fixture.url("/stable-state")).unwrap();
-            wait_for(&mut session,"stable tab initial load",|event|
-                matches!(event,Event::View{id:owner,event:ViewEvent::TitleChanged(Some(title))} if owner==id && title=="count-0"));
-            session.show_auxiliary(id,false).unwrap();
+            let id = session.create_offscreen_auxiliary(viewport).unwrap();
+            session.show_auxiliary(id, true).unwrap();
+            session.navigate(id, &fixture.url("/stable-state")).unwrap();
+            wait_for(
+                &mut session,
+                "stable tab initial load",
+                |event| matches!(event,Event::View{id:owner,event:ViewEvent::TitleChanged(Some(title))} if owner==id && title=="count-0"),
+            );
+            session.show_auxiliary(id, false).unwrap();
             tabs.push(id);
         }
         assert!(session.create_offscreen_auxiliary(viewport).is_err());
         let click = |session: &mut dyn Session, id| {
-            session.focus(id,true).unwrap();
-            let point=Point{x:30.0,y:30.0};
-            session.input(id,Input::PointerMoved(point)).unwrap();
-            for pressed in [true,false] {
-                session.input(id,Input::PointerButton{point,button:MouseButton::Left,pressed}).unwrap();
+            session.focus(id, true).unwrap();
+            let point = Point { x: 30.0, y: 30.0 };
+            session.input(id, Input::PointerMoved(point)).unwrap();
+            for pressed in [true, false] {
+                session
+                    .input(
+                        id,
+                        Input::PointerButton {
+                            point,
+                            button: MouseButton::Left,
+                            pressed,
+                        },
+                    )
+                    .unwrap();
             }
         };
         // Rotate every view through visible/hidden roles, without navigation
         // or view recreation. Each page retains its own JS counter.
         for count in 1..=2 {
             for &id in tabs.iter().rev() {
-                session.resize(id,Viewport::new(280+count*20,200+count*20,1.0).unwrap()).unwrap();
-                session.show_auxiliary(id,true).unwrap();
+                session
+                    .resize(
+                        id,
+                        Viewport::new(280 + count * 20, 200 + count * 20, 1.0).unwrap(),
+                    )
+                    .unwrap();
+                session.show_auxiliary(id, true).unwrap();
                 session.present(id).unwrap();
-                click(&mut session,id);
-                let expected=format!("count-{count}");
-                wait_for(&mut session,"retained independent JS state",|event|
-                    matches!(event,Event::View{id:owner,event:ViewEvent::TitleChanged(Some(title))} if owner==id && title==expected));
-                session.show_auxiliary(id,false).unwrap();
-                assert_eq!(session.present(id),Err(EngineError::HiddenView));
+                click(&mut session, id);
+                let expected = format!("count-{count}");
+                wait_for(
+                    &mut session,
+                    "retained independent JS state",
+                    |event| matches!(event,Event::View{id:owner,event:ViewEvent::TitleChanged(Some(title))} if owner==id && title==expected),
+                );
+                session.show_auxiliary(id, false).unwrap();
+                assert_eq!(session.present(id), Err(EngineError::HiddenView));
             }
         }
-        for id in tabs {session.destroy_view(id).unwrap();}
-        let replacement=session.create_offscreen_auxiliary(viewport).unwrap();
+        for id in tabs {
+            session.destroy_view(id).unwrap();
+        }
+        let replacement = session.create_offscreen_auxiliary(viewport).unwrap();
         session.destroy_view(replacement).unwrap();
         println!("URN_STABLE_TAB_SURFACES=PASS");
     }
@@ -656,7 +741,9 @@ fn real_servo_loads_blocks_paints_and_manages_views() {
     // a pass from style parsing, a screenshot callback, or only opaque pixels.
     if std::env::var_os("URN_ALPHA_MASK_TEST").is_some() {
         session.resize(icon_view, viewport).unwrap();
-        session.navigate(icon_view, &fixture.url("/urn-alpha-mask")).unwrap();
+        session
+            .navigate(icon_view, &fixture.url("/urn-alpha-mask"))
+            .unwrap();
         wait_for(&mut session, "alpha mask document", |event| {
             matches!(event, Event::View { id, event: ViewEvent::TitleChanged(Some(title)) }
                 if id == icon_view && title == "URN isolated PNG alpha mask acceptance")
@@ -668,25 +755,55 @@ fn real_servo_loads_blocks_paints_and_manages_views() {
             session.request_screenshot(icon_view).unwrap();
             let mut passed = false;
             wait_for(&mut session, "alpha mask capture", |event| {
-                let Event::View { id, event: ViewEvent::Screenshot(result) } = event else { return false; };
-                if id != icon_view { return false; }
+                let Event::View {
+                    id,
+                    event: ViewEvent::Screenshot(result),
+                } = event
+                else {
+                    return false;
+                };
+                if id != icon_view {
+                    return false;
+                }
                 let image = result.unwrap();
                 assert_eq!((image.width, image.height), (320, 240));
                 let pixel = |x: u32, y: u32| {
                     let i = ((y * image.width + x) * 4) as usize;
-                    <[u8; 4]>::try_from(&image.rgba[i..i+4]).unwrap()
+                    <[u8; 4]>::try_from(&image.rgba[i..i + 4]).unwrap()
                 };
-                let observed = [pixel(20, 30), pixel(60, 30), pixel(100, 30),
-                                pixel(60, 90), pixel(60, 150)];
-                let expected: [[u8; 4]; 5] = [[255,255,255,255], [255,127,127,255],
-                    [255,0,0,255], [255,0,0,255], [255,255,255,255]];
-                passed = observed.iter().zip(expected.iter()).all(|(actual, target)|
-                    actual.iter().zip(target.iter()).all(|(a,b)| a.abs_diff(*b) <= 2));
+                let observed = [
+                    pixel(20, 30),
+                    pixel(60, 30),
+                    pixel(100, 30),
+                    pixel(60, 90),
+                    pixel(60, 150),
+                ];
+                let expected: [[u8; 4]; 5] = [
+                    [255, 255, 255, 255],
+                    [255, 127, 127, 255],
+                    [255, 0, 0, 255],
+                    [255, 0, 0, 255],
+                    [255, 255, 255, 255],
+                ];
+                passed = observed
+                    .iter()
+                    .zip(expected.iter())
+                    .all(|(actual, target)| {
+                        actual
+                            .iter()
+                            .zip(target.iter())
+                            .all(|(a, b)| a.abs_diff(*b) <= 2)
+                    });
                 last = Some(observed);
                 true
             });
-            if passed { break; }
-            assert!(Instant::now() < deadline, "alpha mask pixel mismatch: {last:?}");
+            if passed {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "alpha mask pixel mismatch: {last:?}"
+            );
             thread::sleep(Duration::from_millis(100));
         }
         println!("URN_WEBRENDER_ALPHA_MASK_GROUP=PASS");
@@ -694,18 +811,30 @@ fn real_servo_loads_blocks_paints_and_manages_views() {
 
     if std::env::var_os("URN_MASK_GEOMETRY_TEST").is_some() {
         session.resize(icon_view, viewport).unwrap();
-        session.navigate(icon_view, &fixture.url("/urn-mask-geometry")).unwrap();
+        session
+            .navigate(icon_view, &fixture.url("/urn-mask-geometry"))
+            .unwrap();
         wait_for(&mut session, "mask geometry document", |event| {
             matches!(event, Event::View { id, event: ViewEvent::TitleChanged(Some(title)) }
                 if id == icon_view && title == "URN mask geometry acceptance")
         });
         // Each nontrivial geometry has transparent/half-alpha/opaque controls.
         // Cover's source rectangle must not be rescaled to the clipped width.
-        let samples: [(u32,u32,u8); 14] = [
-            (55,30,255), (70,30,255), (90,30,127), (110,30,0), (110,5,255),
-            (5,90,255), (30,90,127), (55,90,0), (65,90,255),
-            (5,150,255), (60,150,127), (95,150,0),
-            (50,195,0), (50,220,255),
+        let samples: [(u32, u32, u8); 14] = [
+            (55, 30, 255),
+            (70, 30, 255),
+            (90, 30, 127),
+            (110, 30, 0),
+            (110, 5, 255),
+            (5, 90, 255),
+            (30, 90, 127),
+            (55, 90, 0),
+            (65, 90, 255),
+            (5, 150, 255),
+            (60, 150, 127),
+            (95, 150, 0),
+            (50, 195, 0),
+            (50, 220, 255),
         ];
         let deadline = Instant::now() + Duration::from_secs(30);
         loop {
@@ -713,95 +842,148 @@ fn real_servo_loads_blocks_paints_and_manages_views() {
             session.request_screenshot(icon_view).unwrap();
             let mut observed = Vec::new();
             wait_for(&mut session, "mask geometry capture", |event| {
-                let Event::View { id, event: ViewEvent::Screenshot(result) } = event else { return false; };
-                if id != icon_view { return false; }
+                let Event::View {
+                    id,
+                    event: ViewEvent::Screenshot(result),
+                } = event
+                else {
+                    return false;
+                };
+                if id != icon_view {
+                    return false;
+                }
                 let image = result.unwrap();
-                assert_eq!((image.width,image.height),(320,240));
-                for (x,y,_) in samples {
+                assert_eq!((image.width, image.height), (320, 240));
+                for (x, y, _) in samples {
                     let offset = ((y * image.width + x) * 4) as usize;
-                    observed.push(<[u8;4]>::try_from(&image.rgba[offset..offset+4]).unwrap());
+                    observed.push(<[u8; 4]>::try_from(&image.rgba[offset..offset + 4]).unwrap());
                 }
                 true
             });
-            if observed.iter().zip(samples).all(|(actual, (_,_,v))| {
-                actual[0].abs_diff(255) <= 2 && actual[1].abs_diff(v) <= 2
-                    && actual[2].abs_diff(v) <= 2 && actual[3].abs_diff(255) <= 2
-            }) { break; }
-            assert!(Instant::now() < deadline, "mask geometry pixel mismatch: {observed:?}");
+            if observed.iter().zip(samples).all(|(actual, (_, _, v))| {
+                actual[0].abs_diff(255) <= 2
+                    && actual[1].abs_diff(v) <= 2
+                    && actual[2].abs_diff(v) <= 2
+                    && actual[3].abs_diff(255) <= 2
+            }) {
+                break;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "mask geometry pixel mismatch: {observed:?}"
+            );
             thread::sleep(Duration::from_millis(100));
         }
         println!("URN_WEBRENDER_MASK_GEOMETRY=PASS");
     }
 
     session.observe_requests(true).unwrap();
-    session.navigate(icon_view, &fixture.url("/data-write")).unwrap();
+    session
+        .navigate(icon_view, &fixture.url("/data-write"))
+        .unwrap();
     let mut observed = false;
     let mut stored = false;
-    wait_for(&mut session, "request diagnostics and populated synthetic storage", |event| {
-        match event {
-            Event::View { id, event: ViewEvent::ResourceRequested(request) } if id == icon_view => {
-                if request.main_frame && request.origin == fixture.url("/").origin().ascii_serialization() {
-                    assert_eq!(request.method, "GET");
-                    assert!(request.host_policy_allowed);
-                    observed = true;
+    wait_for(
+        &mut session,
+        "request diagnostics and populated synthetic storage",
+        |event| {
+            match event {
+                Event::View {
+                    id,
+                    event: ViewEvent::ResourceRequested(request),
+                } if id == icon_view => {
+                    if request.main_frame
+                        && request.origin == fixture.url("/").origin().ascii_serialization()
+                    {
+                        assert_eq!(request.method, "GET");
+                        assert!(request.host_policy_allowed);
+                        observed = true;
+                    }
                 }
+                Event::View {
+                    id,
+                    event: ViewEvent::TitleChanged(Some(title)),
+                } if id == icon_view => {
+                    stored |= title == "data-AAA";
+                }
+                _ => {}
             }
-            Event::View { id, event: ViewEvent::TitleChanged(Some(title)) } if id == icon_view => {
-                stored |= title == "data-AAA";
-            }
-            _ => {}
-        }
-        observed && stored
-    });
+            observed && stored
+        },
+    );
     session.observe_requests(false).unwrap();
     session.clear_http_cache().unwrap();
     session.clear_cookies_and_web_storage().unwrap();
-    session.navigate(icon_view, &fixture.url("/data-read")).unwrap();
-    wait_for(&mut session, "cleared cookies/localStorage/sessionStorage", |event| {
-        match event {
-            Event::View { event: ViewEvent::ResourceRequested(_), .. } => panic!("diagnostics still recording"),
-            Event::View { id, event: ViewEvent::TitleChanged(Some(title)) } if id == icon_view => title == "data-XXX",
+    session
+        .navigate(icon_view, &fixture.url("/data-read"))
+        .unwrap();
+    wait_for(
+        &mut session,
+        "cleared cookies/localStorage/sessionStorage",
+        |event| match event {
+            Event::View {
+                event: ViewEvent::ResourceRequested(_),
+                ..
+            } => panic!("diagnostics still recording"),
+            Event::View {
+                id,
+                event: ViewEvent::TitleChanged(Some(title)),
+            } if id == icon_view => title == "data-XXX",
             _ => false,
-        }
-    });
+        },
+    );
     println!("URN_REQUEST_DIAGNOSTICS_AND_WEB_STORAGE_CLEAR=PASS");
-    session.navigate(icon_view, &fixture.url("/dom-outline")).unwrap();
+    session
+        .navigate(icon_view, &fixture.url("/dom-outline"))
+        .unwrap();
     wait_for(&mut session, "DOM outline fixture", |event| {
         matches!(event, Event::View { id, event: ViewEvent::TitleChanged(Some(title)) }
             if id == icon_view && title == "DOM outline fixture")
     });
     session.request_dom_outline(icon_view, 42).unwrap();
-    wait_for(&mut session, "DOM outline callback", |event| {
-        match event {
-            Event::View { id, event: ViewEvent::DomOutline { request: 42, result } } if id == icon_view => {
-                let outline = result.unwrap();
-                assert!(outline.lines().any(|line| line.trim() == "main"));
-                assert!(outline.lines().any(|line| line.trim() == "input"));
-                assert!(!outline.contains("synthetic-secret"));
-                true
-            }
-            _ => false,
+    wait_for(&mut session, "DOM outline callback", |event| match event {
+        Event::View {
+            id,
+            event:
+                ViewEvent::DomOutline {
+                    request: 42,
+                    result,
+                },
+        } if id == icon_view => {
+            let outline = result.unwrap();
+            assert!(outline.lines().any(|line| line.trim() == "main"));
+            assert!(outline.lines().any(|line| line.trim() == "input"));
+            assert!(!outline.contains("synthetic-secret"));
+            true
         }
+        _ => false,
     });
     println!("URN_DOM_OUTLINE=PASS");
     #[cfg(feature = "response-metadata")]
     {
         session.observe_responses(true).unwrap();
-        session.navigate(icon_view, &fixture.url("/metadata-gate")).unwrap();
+        session
+            .navigate(icon_view, &fixture.url("/metadata-gate"))
+            .unwrap();
         let deadline = Instant::now() + Duration::from_secs(30);
         let mut missing = false;
         let mut page = false;
         while Instant::now() < deadline && !(missing && page) {
             for event in session.poll() {
                 if matches!(event, Event::View { id, event: ViewEvent::TitleChanged(Some(title)) }
-                    if id == icon_view && title == "metadata complete") { page = true; }
+                    if id == icon_view && title == "metadata complete")
+                {
+                    page = true;
+                }
             }
             let (records, dropped) = session.drain_response_metadata().unwrap();
             assert_eq!(dropped, 0);
             for record in records {
                 assert!(!format!("{record:?}").contains("synthetic-private"));
                 assert!(!format!("{record:?}").contains("synthetic-body"));
-                if record.status == 404 && record.origin == fixture.url("/").origin().ascii_serialization() {
+                if record.status == 404
+                    && record.origin == fixture.url("/").origin().ascii_serialization()
+                {
                     assert!(record.completed);
                     assert_eq!(record.decoded_bytes, Some(14));
                     missing = true;
@@ -887,42 +1069,86 @@ fn real_servo_loads_blocks_paints_and_manages_views() {
         // explain blocking a different port. Prove the target is reachable.
         let target = cross_origin.url("/second");
         session.navigate(guard_view, &target).unwrap();
-        wait_for(&mut session, "direct cross-origin positive control", |event| {
-            matches!(event, Event::View { id, event: ViewEvent::UrlChanged(url) }
+        wait_for(
+            &mut session,
+            "direct cross-origin positive control",
+            |event| {
+                matches!(event, Event::View { id, event: ViewEvent::UrlChanged(url) }
                 if id == guard_view && url == target)
-        });
+            },
+        );
         assert!(cross_origin.second.load(Ordering::Relaxed) > 0);
-        session.navigate(guard_view, &fixture.url("/urn-same-origin-redirect")).unwrap();
-        wait_for(&mut session, "same-origin redirect positive control", |event| {
-            matches!(event, Event::View { id, event: ViewEvent::UrlChanged(url) }
+        session
+            .navigate(guard_view, &fixture.url("/urn-same-origin-redirect"))
+            .unwrap();
+        wait_for(
+            &mut session,
+            "same-origin redirect positive control",
+            |event| {
+                matches!(event, Event::View { id, event: ViewEvent::UrlChanged(url) }
                 if id == guard_view && url == fixture.url("/second"))
-        });
+            },
+        );
         let before = cross_origin.second.load(Ordering::Relaxed);
         let redirects_before = fixture.redirects.load(Ordering::Relaxed);
-        session.navigate(guard_view, &fixture.url(&format!("/urn-cross-origin-redirect?port={}", cross_origin.port))).unwrap();
+        session
+            .navigate(
+                guard_view,
+                &fixture.url(&format!(
+                    "/urn-cross-origin-redirect?port={}",
+                    cross_origin.port
+                )),
+            )
+            .unwrap();
         let deadline = Instant::now() + Duration::from_secs(10);
         let mut served_at = None;
         while Instant::now() < deadline {
             for event in session.poll() {
-                assert!(!matches!(&event, Event::BackendError(_) | Event::View {
-                    event: ViewEvent::Crashed, .. }), "backend failed during redirect guard");
-                assert!(!matches!(&event, Event::View { id, event: ViewEvent::UrlChanged(url) }
-                    if *id == guard_view && *url == target), "cross-origin document committed");
+                assert!(
+                    !matches!(
+                        &event,
+                        Event::BackendError(_)
+                            | Event::View {
+                                event: ViewEvent::Crashed,
+                                ..
+                            }
+                    ),
+                    "backend failed during redirect guard"
+                );
+                assert!(
+                    !matches!(&event, Event::View { id, event: ViewEvent::UrlChanged(url) }
+                    if *id == guard_view && *url == target),
+                    "cross-origin document committed"
+                );
             }
-            assert_eq!(cross_origin.second.load(Ordering::Relaxed), before, "redirect destination reached");
+            assert_eq!(
+                cross_origin.second.load(Ordering::Relaxed),
+                before,
+                "redirect destination reached"
+            );
             if fixture.redirects.load(Ordering::Relaxed) > redirects_before {
                 let started = served_at.get_or_insert_with(Instant::now);
-                if started.elapsed() >= Duration::from_secs(2) { break; }
+                if started.elapsed() >= Duration::from_secs(2) {
+                    break;
+                }
             }
             thread::sleep(Duration::from_millis(10));
         }
-        assert!(served_at.is_some_and(|t| t.elapsed() >= Duration::from_secs(2)),
-            "redirect response was not observed for the full test window");
-        session.navigate(guard_view, &fixture.url("/second")).unwrap();
-        wait_for(&mut session, "same-origin navigation recovery after rejection", |event| {
-            matches!(event, Event::View { id, event: ViewEvent::LoadState(urn_engine::NavigationState::Complete) }
+        assert!(
+            served_at.is_some_and(|t| t.elapsed() >= Duration::from_secs(2)),
+            "redirect response was not observed for the full test window"
+        );
+        session
+            .navigate(guard_view, &fixture.url("/second"))
+            .unwrap();
+        wait_for(
+            &mut session,
+            "same-origin navigation recovery after rejection",
+            |event| {
+                matches!(event, Event::View { id, event: ViewEvent::LoadState(urn_engine::NavigationState::Complete) }
                 if id == guard_view)
-        });
+            },
+        );
         assert_eq!(cross_origin.second.load(Ordering::Relaxed), before);
         session.destroy_view(guard_view).unwrap();
         println!("URN_REQUESTED_ORIGIN_REDIRECT_GUARD=PASS");

@@ -12,8 +12,9 @@ use raw_window_handle::{HasDisplayHandle, HasWindowHandle};
 use servo::{EventLoopWaker, RenderingContext, Servo, ServoBuilder, WebView, WebViewBuilder};
 
 use crate::{
-    Capabilities, Cursor, EngineConfig, EngineError, Event, Input, MouseButton, NavigationId,
-    NavigationState, NativeSurfaceOwner, Point, RequestObservation, RequestPolicy, Screenshot, Session, Url, ViewEvent, ViewId, Viewport,
+    Capabilities, Cursor, EngineConfig, EngineError, Event, Input, MouseButton, NativeSurfaceOwner,
+    NavigationId, NavigationState, Point, RequestObservation, RequestPolicy, Screenshot, Session,
+    Url, ViewEvent, ViewId, Viewport,
 };
 
 use crate::profile::ProfileDirectory;
@@ -108,12 +109,21 @@ impl ServoSession {
         }
         #[cfg(feature = "local-debugger")]
         if (config.local_debugger_confirmed || config.document_inspector_confirmed)
-            && (config.persistent_profile.is_some() || config.experimental_multiprocess || (config.local_debugger_confirmed && config.document_inspector_confirmed)) {
+            && (config.persistent_profile.is_some()
+                || config.experimental_multiprocess
+                || (config.local_debugger_confirmed && config.document_inspector_confirmed))
+        {
             return Err(EngineError::Unsupported);
         }
         let auxiliary_limit = config.independent_surface_limit.unwrap_or(1);
-        if !(1..=8).contains(&auxiliary_limit) { return Err(EngineError::InvalidInput); }
-        let profile = config.persistent_profile.as_deref().map(ProfileDirectory::open).transpose()
+        if !(1..=8).contains(&auxiliary_limit) {
+            return Err(EngineError::InvalidInput);
+        }
+        let profile = config
+            .persistent_profile
+            .as_deref()
+            .map(ProfileDirectory::open)
+            .transpose()
             .map_err(|_| EngineError::BackendFailed("opening dedicated profile directory"))?;
         surface
             .make_current()
@@ -127,7 +137,9 @@ impl ServoSession {
         let policy = Rc::new(config.policy);
         let opts = servo::Opts {
             temporary_storage: profile.is_none(),
-            config_dir: profile.as_ref().map(|directory| directory.path().to_path_buf()),
+            config_dir: profile
+                .as_ref()
+                .map(|directory| directory.path().to_path_buf()),
             multiprocess: config.experimental_multiprocess,
             // Servo's default hard_fail is true for test runners. A multiprocess
             // browser host must use its existing crash-page recovery instead.
@@ -147,11 +159,27 @@ impl ServoSession {
             .preferences(prefs)
             .event_loop_waker(Box::new(Waker(config.wake)));
         #[cfg(feature = "local-debugger")]
-        let (builder, debugger, document_inspector) = if let Some((client, endpoint)) = servo::local_document_devtools_pair(config.document_inspector_confirmed) {
-            (builder.local_devtools(endpoint), None, Some(crate::document_inspector::LocalDocumentInspector::new(client)))
-        } else if let Some((client, endpoint)) = servo::local_devtools_pair(config.local_debugger_confirmed) {
-            (builder.local_devtools(endpoint), Some(crate::debugger::LocalDebugger::new(client)), None)
-        } else { (builder, None, None) };
+        let (builder, debugger, document_inspector) = if let Some((client, endpoint)) =
+            servo::local_document_devtools_pair(config.document_inspector_confirmed)
+        {
+            (
+                builder.local_devtools(endpoint),
+                None,
+                Some(crate::document_inspector::LocalDocumentInspector::new(
+                    client,
+                )),
+            )
+        } else if let Some((client, endpoint)) =
+            servo::local_devtools_pair(config.local_debugger_confirmed)
+        {
+            (
+                builder.local_devtools(endpoint),
+                Some(crate::debugger::LocalDebugger::new(client)),
+                None,
+            )
+        } else {
+            (builder, None, None)
+        };
         let servo = builder.build();
         servo.set_delegate(Rc::new(EngineDelegate {
             events: events.clone(),
@@ -199,14 +227,27 @@ impl ServoSession {
         self.active == Some(id) || self.auxiliary.get(&id).is_some_and(|a| a.visible)
     }
 
-    fn create_on_surface(&mut self, viewport: Viewport, surface: Rc<dyn RenderingContext>) -> Result<ViewId, EngineError> {
-        surface.make_current().map_err(|_| EngineError::BackendFailed("selecting view surface"))?;
+    fn create_on_surface(
+        &mut self,
+        viewport: Viewport,
+        surface: Rc<dyn RenderingContext>,
+    ) -> Result<ViewId, EngineError> {
+        surface
+            .make_current()
+            .map_err(|_| EngineError::BackendFailed("selecting view surface"))?;
         let id = ViewId(self.next_view);
-        self.next_view = self.next_view.checked_add(1)
+        self.next_view = self
+            .next_view
+            .checked_add(1)
             .ok_or(EngineError::BackendFailed("allocating a view ID"))?;
         let view = WebViewBuilder::new(&self.servo, surface)
             .hidpi_scale_factor(Scale::new(viewport.scale()))
-            .delegate(Rc::new(ViewDelegate { id, events: self.events.clone(), policy: self.policy.clone(), observe_requests: self.observe_requests.clone() }))
+            .delegate(Rc::new(ViewDelegate {
+                id,
+                events: self.events.clone(),
+                policy: self.policy.clone(),
+                observe_requests: self.observe_requests.clone(),
+            }))
             .build();
         view.hide();
         self.views.insert(id, (view, viewport));
@@ -216,7 +257,9 @@ impl ServoSession {
     fn check_auxiliary_capacity(&self) -> Result<(), EngineError> {
         // Hidden independent views also own a painter and count against the budget.
         if self.auxiliary.len() >= self.auxiliary_limit {
-            return Err(EngineError::BackendFailed("auxiliary surface limit reached"));
+            return Err(EngineError::BackendFailed(
+                "auxiliary surface limit reached",
+            ));
         }
         Ok(())
     }
@@ -232,44 +275,86 @@ impl Session for ServoSession {
         // The trusted host selects the target. Stable tabs are auxiliary
         // painters, so primary-painter identity alone is insufficient.
         self.visible(id)?;
-        if self.pending_navigation.contains_key(&id) { return Err(EngineError::BackendFailed("navigation pending")); }
+        if self.pending_navigation.contains_key(&id) {
+            return Err(EngineError::BackendFailed("navigation pending"));
+        }
         let view = self.view(id)?;
-        let url = view.url().ok_or(EngineError::BackendFailed("document URL unavailable"))?;
-        let webview = serde_json::to_value(view.id()).map_err(|_| EngineError::BackendFailed("document identity serialization"))?;
-        self.document_inspector.as_mut().ok_or(EngineError::Unsupported)?.begin(id, webview, &url).map_err(EngineError::BackendFailed)
+        let url = view
+            .url()
+            .ok_or(EngineError::BackendFailed("document URL unavailable"))?;
+        let webview = serde_json::to_value(view.id())
+            .map_err(|_| EngineError::BackendFailed("document identity serialization"))?;
+        self.document_inspector
+            .as_mut()
+            .ok_or(EngineError::Unsupported)?
+            .begin(id, webview, &url)
+            .map_err(EngineError::BackendFailed)
     }
     #[cfg(feature = "local-debugger")]
     fn document_sources_poll(&mut self) -> Result<Option<crate::DocumentSources>, EngineError> {
-        let result = self.document_inspector.as_mut().ok_or(EngineError::Unsupported)?.poll().map_err(EngineError::BackendFailed)?;
+        let result = self
+            .document_inspector
+            .as_mut()
+            .ok_or(EngineError::Unsupported)?
+            .poll()
+            .map_err(EngineError::BackendFailed)?;
         Ok(result.filter(|r| self.is_visible(r.view) && self.views.contains_key(&r.view)))
     }
     #[cfg(feature = "local-debugger")]
     fn document_sources_pending(&self) -> bool {
-        self.document_inspector.as_ref().is_some_and(|i| i.pending())
+        self.document_inspector
+            .as_ref()
+            .is_some_and(|i| i.pending())
     }
     #[cfg(feature = "local-debugger")]
     fn document_sources_cancel(&mut self) {
-        if let Some(i) = self.document_inspector.as_mut() { i.cancel(None); }
+        if let Some(i) = self.document_inspector.as_mut() {
+            i.cancel(None);
+        }
     }
     #[cfg(feature = "local-debugger")]
-    fn debugger_action(&mut self, action:crate::DebugAction)->Result<(),EngineError>{
-        self.debugger.as_mut().ok_or(EngineError::Unsupported)?.action(action).map_err(EngineError::BackendFailed)
+    fn debugger_action(&mut self, action: crate::DebugAction) -> Result<(), EngineError> {
+        self.debugger
+            .as_mut()
+            .ok_or(EngineError::Unsupported)?
+            .action(action)
+            .map_err(EngineError::BackendFailed)
     }
     #[cfg(feature = "local-debugger")]
-    fn debugger_breakpoint(&mut self, source:&str,line:u32,column:u32,remove:bool)->Result<(),EngineError>{
-        self.debugger.as_mut().ok_or(EngineError::Unsupported)?.breakpoint(source,line,column,remove).map_err(EngineError::BackendFailed)
+    fn debugger_breakpoint(
+        &mut self,
+        source: &str,
+        line: u32,
+        column: u32,
+        remove: bool,
+    ) -> Result<(), EngineError> {
+        self.debugger
+            .as_mut()
+            .ok_or(EngineError::Unsupported)?
+            .breakpoint(source, line, column, remove)
+            .map_err(EngineError::BackendFailed)
     }
     #[cfg(feature = "local-debugger")]
-    fn debugger_poll(&mut self)->Result<Option<serde_json::Value>,EngineError>{
-        self.debugger.as_mut().ok_or(EngineError::Unsupported)?.poll().map_err(EngineError::BackendFailed)
+    fn debugger_poll(&mut self) -> Result<Option<serde_json::Value>, EngineError> {
+        self.debugger
+            .as_mut()
+            .ok_or(EngineError::Unsupported)?
+            .poll()
+            .map_err(EngineError::BackendFailed)
     }
     #[cfg(feature = "local-debugger")]
-    fn debugger_pending(&self)->Result<bool,EngineError>{
-        Ok(self.debugger.as_ref().ok_or(EngineError::Unsupported)?.pending())
+    fn debugger_pending(&self) -> Result<bool, EngineError> {
+        Ok(self
+            .debugger
+            .as_ref()
+            .ok_or(EngineError::Unsupported)?
+            .pending())
     }
     #[cfg(feature = "local-debugger")]
-    fn debugger_revoke(&mut self){
-        if let Some(debugger)=self.debugger.take(){debugger.revoke();}
+    fn debugger_revoke(&mut self) {
+        if let Some(debugger) = self.debugger.take() {
+            debugger.revoke();
+        }
     }
     fn capabilities(&self) -> Capabilities {
         Capabilities {
@@ -289,52 +374,95 @@ impl Session for ServoSession {
         self.check_auxiliary_capacity()?;
         let surface: Rc<dyn RenderingContext> = Rc::new(
             servo::SoftwareRenderingContext::new(physical_size(viewport))
-                .map_err(|_| EngineError::BackendFailed("auxiliary software surface"))?);
+                .map_err(|_| EngineError::BackendFailed("auxiliary software surface"))?,
+        );
         let id = self.create_on_surface(viewport, surface.clone())?;
-        self.auxiliary.insert(id, AuxiliarySurface { surface, _window: None, visible: false });
+        self.auxiliary.insert(
+            id,
+            AuxiliarySurface {
+                surface,
+                _window: None,
+                visible: false,
+            },
+        );
         Ok(id)
     }
 
-    fn create_native_auxiliary(&mut self, window: Box<dyn NativeSurfaceOwner>, viewport: Viewport) -> Result<ViewId, EngineError> {
+    fn create_native_auxiliary(
+        &mut self,
+        window: Box<dyn NativeSurfaceOwner>,
+        viewport: Viewport,
+    ) -> Result<ViewId, EngineError> {
         self.check_auxiliary_capacity()?;
-        let surface: Rc<dyn RenderingContext> = Rc::new(servo::WindowRenderingContext::new(
-            window.display_handle().map_err(|_| EngineError::BackendFailed("auxiliary display handle"))?,
-            window.window_handle().map_err(|_| EngineError::BackendFailed("auxiliary window handle"))?,
-            physical_size(viewport),
-        ).map_err(|_| EngineError::BackendFailed("auxiliary GPU surface"))?);
+        let surface: Rc<dyn RenderingContext> = Rc::new(
+            servo::WindowRenderingContext::new(
+                window
+                    .display_handle()
+                    .map_err(|_| EngineError::BackendFailed("auxiliary display handle"))?,
+                window
+                    .window_handle()
+                    .map_err(|_| EngineError::BackendFailed("auxiliary window handle"))?,
+                physical_size(viewport),
+            )
+            .map_err(|_| EngineError::BackendFailed("auxiliary GPU surface"))?,
+        );
         let id = self.create_on_surface(viewport, surface.clone())?;
-        self.auxiliary.insert(id, AuxiliarySurface { surface, _window: Some(window), visible: false });
+        self.auxiliary.insert(
+            id,
+            AuxiliarySurface {
+                surface,
+                _window: Some(window),
+                visible: false,
+            },
+        );
         Ok(id)
     }
 
     fn show_auxiliary(&mut self, id: ViewId, visible: bool) -> Result<(), EngineError> {
-        let auxiliary = self.auxiliary.get(&id).ok_or(EngineError::InvalidView(id))?;
-        if auxiliary.visible == visible { return Ok(()); }
+        let auxiliary = self
+            .auxiliary
+            .get(&id)
+            .ok_or(EngineError::InvalidView(id))?;
+        if auxiliary.visible == visible {
+            return Ok(());
+        }
         #[cfg(feature = "local-debugger")]
         if !visible {
-            if let Some(inspector) = self.document_inspector.as_mut() { inspector.cancel(Some(id)); }
+            if let Some(inspector) = self.document_inspector.as_mut() {
+                inspector.cancel(Some(id));
+            }
         }
         let (view, viewport) = self.views.get(&id).ok_or(EngineError::InvalidView(id))?;
         if visible {
-            auxiliary.surface.make_current().map_err(|_| EngineError::BackendFailed("selecting auxiliary surface"))?;
+            auxiliary
+                .surface
+                .make_current()
+                .map_err(|_| EngineError::BackendFailed("selecting auxiliary surface"))?;
             view.resize(physical_size(*viewport));
             view.show();
         } else {
             view.set_focused(false);
             view.hide();
         }
-        self.auxiliary.get_mut(&id).expect("validated auxiliary").visible = visible;
+        self.auxiliary
+            .get_mut(&id)
+            .expect("validated auxiliary")
+            .visible = visible;
         Ok(())
     }
 
     fn destroy_view(&mut self, id: ViewId) -> Result<(), EngineError> {
         #[cfg(feature = "local-debugger")]
-        if let Some(i) = self.document_inspector.as_mut() { i.cancel(Some(id)); }
+        if let Some(i) = self.document_inspector.as_mut() {
+            i.cancel(Some(id));
+        }
         self.view(id)?;
         if self.active == Some(id) {
             self.show(None)?;
         }
-        if self.auxiliary.contains_key(&id) { self.show_auxiliary(id, false)?; }
+        if self.auxiliary.contains_key(&id) {
+            self.show_auxiliary(id, false)?;
+        }
         self.pending_navigation.remove(&id);
         self.views.remove(&id);
         self.auxiliary.remove(&id);
@@ -346,7 +474,9 @@ impl Session for ServoSession {
 
     fn navigate(&mut self, id: ViewId, url: &Url) -> Result<NavigationId, EngineError> {
         #[cfg(feature = "local-debugger")]
-        if let Some(i) = self.document_inspector.as_mut() { i.cancel(Some(id)); }
+        if let Some(i) = self.document_inspector.as_mut() {
+            i.cancel(Some(id));
+        }
         self.view(id)?;
         if !self.policy.allows_url(url) {
             return Err(EngineError::NavigationDenied);
@@ -368,21 +498,27 @@ impl Session for ServoSession {
 
     fn reload(&mut self, id: ViewId) -> Result<(), EngineError> {
         #[cfg(feature = "local-debugger")]
-        if let Some(i) = self.document_inspector.as_mut() { i.cancel(Some(id)); }
+        if let Some(i) = self.document_inspector.as_mut() {
+            i.cancel(Some(id));
+        }
         self.view(id)?.reload();
         Ok(())
     }
 
     fn stop(&mut self, id: ViewId) -> Result<(), EngineError> {
         #[cfg(feature = "local-debugger")]
-        if let Some(i) = self.document_inspector.as_mut() { i.cancel(Some(id)); }
+        if let Some(i) = self.document_inspector.as_mut() {
+            i.cancel(Some(id));
+        }
         self.view(id)?;
         Err(EngineError::Unsupported)
     }
 
     fn back(&mut self, id: ViewId) -> Result<(), EngineError> {
         #[cfg(feature = "local-debugger")]
-        if let Some(i) = self.document_inspector.as_mut() { i.cancel(Some(id)); }
+        if let Some(i) = self.document_inspector.as_mut() {
+            i.cancel(Some(id));
+        }
         let view = self.view(id)?;
         if !view.can_go_back() {
             return Err(EngineError::HistoryUnavailable);
@@ -393,7 +529,9 @@ impl Session for ServoSession {
 
     fn forward(&mut self, id: ViewId) -> Result<(), EngineError> {
         #[cfg(feature = "local-debugger")]
-        if let Some(i) = self.document_inspector.as_mut() { i.cancel(Some(id)); }
+        if let Some(i) = self.document_inspector.as_mut() {
+            i.cancel(Some(id));
+        }
         let view = self.view(id)?;
         if !view.can_go_forward() {
             return Err(EngineError::HistoryUnavailable);
@@ -405,7 +543,9 @@ impl Session for ServoSession {
     fn show(&mut self, id: Option<ViewId>) -> Result<(), EngineError> {
         if let Some(id) = id {
             self.view(id)?;
-            if self.auxiliary.contains_key(&id) { return Err(EngineError::InvalidView(id)); }
+            if self.auxiliary.contains_key(&id) {
+                return Err(EngineError::InvalidView(id));
+            }
         }
         if id == self.active {
             return Ok(());
@@ -414,7 +554,9 @@ impl Session for ServoSession {
         self.document_sources_cancel();
         // A context-selection failure must not hide the old primary view.
         if id.is_some() {
-            self.surface.make_current().map_err(|_| EngineError::BackendFailed("selecting primary surface"))?;
+            self.surface
+                .make_current()
+                .map_err(|_| EngineError::BackendFailed("selecting primary surface"))?;
         }
         if let Some(previous) = self.active {
             let view = self.view(previous)?;
@@ -434,7 +576,9 @@ impl Session for ServoSession {
         self.visible(id)?;
         if focused {
             for (other, (view, _)) in &self.views {
-                if *other != id && self.is_visible(*other) { view.set_focused(false); }
+                if *other != id && self.is_visible(*other) {
+                    view.set_focused(false);
+                }
             }
         }
         self.visible(id)?.set_focused(focused);
@@ -443,8 +587,15 @@ impl Session for ServoSession {
 
     fn resize(&mut self, id: ViewId, viewport: Viewport) -> Result<(), EngineError> {
         let visible = self.is_visible(id);
-        let surface = self.auxiliary.get(&id).map_or(&self.surface, |a| &a.surface);
-        if visible { surface.make_current().map_err(|_| EngineError::BackendFailed("selecting resize surface"))?; }
+        let surface = self
+            .auxiliary
+            .get(&id)
+            .map_or(&self.surface, |a| &a.surface);
+        if visible {
+            surface
+                .make_current()
+                .map_err(|_| EngineError::BackendFailed("selecting resize surface"))?;
+        }
         let (view, saved) = self
             .views
             .get_mut(&id)
@@ -465,7 +616,9 @@ impl Session for ServoSession {
 
     fn set_page_zoom(&mut self, id: ViewId, zoom: f32) -> Result<(), EngineError> {
         let view = self.view(id)?;
-        if !(0.25..=5.0).contains(&zoom) { return Err(EngineError::InvalidInput); }
+        if !(0.25..=5.0).contains(&zoom) {
+            return Err(EngineError::InvalidInput);
+        }
         view.set_page_zoom(zoom);
         Ok(())
     }
@@ -491,24 +644,36 @@ impl Session for ServoSession {
 
     fn present(&mut self, id: ViewId) -> Result<(), EngineError> {
         let view = self.visible(id)?;
-        let surface = self.auxiliary.get(&id).map_or(&self.surface, |a| &a.surface);
-        surface.make_current().map_err(|_| EngineError::BackendFailed("frame presentation"))?;
+        let surface = self
+            .auxiliary
+            .get(&id)
+            .map_or(&self.surface, |a| &a.surface);
+        surface
+            .make_current()
+            .map_err(|_| EngineError::BackendFailed("frame presentation"))?;
         view.paint();
         surface.present();
         Ok(())
     }
 
     fn request_dom_outline(&mut self, id: ViewId, request: u64) -> Result<(), EngineError> {
-        if request == 0 { return Err(EngineError::InvalidInput); }
+        if request == 0 {
+            return Err(EngineError::InvalidInput);
+        }
         let view = self.visible(id)?;
         let events = self.events.clone();
         view.evaluate_javascript(crate::dom_outline::OUTLINE_SCRIPT, move |value| {
             let result = match value {
-                Ok(servo::JSValue::String(outline)) => crate::dom_outline::validate_outline(&outline)
-                    .ok_or(EngineError::BackendFailed("invalid DOM outline")),
+                Ok(servo::JSValue::String(outline)) => {
+                    crate::dom_outline::validate_outline(&outline)
+                        .ok_or(EngineError::BackendFailed("invalid DOM outline"))
+                }
                 _ => Err(EngineError::BackendFailed("DOM outline evaluation")),
             };
-            events.borrow_mut().push(Event::View { id, event: ViewEvent::DomOutline { request, result } });
+            events.borrow_mut().push(Event::View {
+                id,
+                event: ViewEvent::DomOutline { request, result },
+            });
         });
         Ok(())
     }
@@ -520,32 +685,57 @@ impl Session for ServoSession {
     }
 
     #[cfg(feature = "response-metadata")]
-    fn drain_response_metadata(&mut self) -> Result<(Vec<crate::ResponseMetadata>, u64), EngineError> {
+    fn drain_response_metadata(
+        &mut self,
+    ) -> Result<(Vec<crate::ResponseMetadata>, u64), EngineError> {
         let (entries, dropped) = servo_net::fetch::methods::urn_response_metadata::drain();
-        Ok((entries.into_iter().map(|entry| crate::ResponseMetadata {
-            origin: entry.origin, status: entry.status, decoded_bytes: entry.decoded_bytes,
-            completed: entry.completed,
-        }).collect(), dropped))
+        Ok((
+            entries
+                .into_iter()
+                .map(|entry| crate::ResponseMetadata {
+                    origin: entry.origin,
+                    status: entry.status,
+                    decoded_bytes: entry.decoded_bytes,
+                    completed: entry.completed,
+                })
+                .collect(),
+            dropped,
+        ))
     }
 
     fn observe_requests(&mut self, enabled: bool) -> Result<(), EngineError> {
         self.observe_requests.set(enabled);
         if !enabled {
-            self.events.borrow_mut().retain(|event| !matches!(event,
-                Event::View { event: ViewEvent::ResourceRequested(_), .. }));
+            self.events.borrow_mut().retain(|event| {
+                !matches!(
+                    event,
+                    Event::View {
+                        event: ViewEvent::ResourceRequested(_),
+                        ..
+                    }
+                )
+            });
         }
         Ok(())
     }
 
     #[cfg(feature = "owned-download")]
-    fn start_direct_attachment(&mut self, url: &Url, limit: u64, confirmed: bool)
-        -> Result<servo_net::urn_original_stream::OwnedDownload, EngineError>
-    {
-        if !confirmed || !matches!(url.scheme(), "http" | "https") ||
-            !self.policy.allows_url(url) || url.fragment().is_some() {
+    fn start_direct_attachment(
+        &mut self,
+        url: &Url,
+        limit: u64,
+        confirmed: bool,
+    ) -> Result<servo_net::urn_original_stream::OwnedDownload, EngineError> {
+        if !confirmed
+            || !matches!(url.scheme(), "http" | "https")
+            || !self.policy.allows_url(url)
+            || url.fragment().is_some()
+        {
             return Err(EngineError::NavigationDenied);
         }
-        self.servo.network_manager().urn_start_direct_attachment(url.clone(), limit, confirmed)
+        self.servo
+            .network_manager()
+            .urn_start_direct_attachment(url.clone(), limit, confirmed)
             .map_err(EngineError::BackendFailed)
     }
 
@@ -558,7 +748,11 @@ impl Session for ServoSession {
         use servo::StorageType;
         let manager = self.servo.site_data_manager();
         let types = StorageType::Cookies | StorageType::Local | StorageType::Session;
-        let sites: Vec<String> = manager.site_data(types).into_iter().map(|site| site.name()).collect();
+        let sites: Vec<String> = manager
+            .site_data(types)
+            .into_iter()
+            .map(|site| site.name())
+            .collect();
         let names: Vec<&str> = sites.iter().map(String::as_str).collect();
         manager.clear_site_data(&names, types);
         // Cookie enumeration groups by site; also request all-cookie removal.
@@ -591,7 +785,16 @@ impl Session for ServoSession {
         #[cfg(feature = "local-debugger")]
         if let Some(inspector) = self.document_inspector.as_mut() {
             for event in &events {
-                if let Event::View { id, event: ViewEvent::NavigationRequested(_) | ViewEvent::UrlChanged(_) | ViewEvent::LoadState(NavigationState::Started) | ViewEvent::Crashed | ViewEvent::CloseRequested } = event {
+                if let Event::View {
+                    id,
+                    event:
+                        ViewEvent::NavigationRequested(_)
+                        | ViewEvent::UrlChanged(_)
+                        | ViewEvent::LoadState(NavigationState::Started)
+                        | ViewEvent::Crashed
+                        | ViewEvent::CloseRequested,
+                } = event
+                {
                     inspector.cancel(Some(*id));
                 }
             }
@@ -603,13 +806,27 @@ impl Session for ServoSession {
         // A software session has no host redraw callback. Servo's screenshot
         // pipeline reads pixels after the frame requested by its readiness
         // reply is painted. Drive that frame here, as in Servo's own tests.
-        let software_ready: BTreeSet<ViewId> = events.iter().filter_map(|event| {
-            let Event::View { id, event: ViewEvent::FrameReady } = event else { return None };
-            let software = self.auxiliary.get(id).map_or(self._window.is_none(), |a| a._window.is_none());
-            (software && self.is_visible(*id)).then_some(*id)
-        }).collect();
+        let software_ready: BTreeSet<ViewId> = events
+            .iter()
+            .filter_map(|event| {
+                let Event::View {
+                    id,
+                    event: ViewEvent::FrameReady,
+                } = event
+                else {
+                    return None;
+                };
+                let software = self
+                    .auxiliary
+                    .get(id)
+                    .map_or(self._window.is_none(), |a| a._window.is_none());
+                (software && self.is_visible(*id)).then_some(*id)
+            })
+            .collect();
         for id in software_ready {
-            if let Err(error) = self.present(id) { events.push(Event::BackendError(error)); }
+            if let Err(error) = self.present(id) {
+                events.push(Event::BackendError(error));
+            }
         }
         events
     }
@@ -834,13 +1051,34 @@ impl servo::WebViewDelegate for ViewDelegate {
         if self.observe_requests.get() {
             let request = load.request();
             let url = request.url.as_url();
-            if let Some(observation) = RequestObservation::new(url, request.method.as_str(), request.is_redirect,
-                request.is_for_main_frame, self.policy.allows_fetch_current(url, request.is_redirect)) {
+            if let Some(observation) = RequestObservation::new(
+                url,
+                request.method.as_str(),
+                request.is_redirect,
+                request.is_for_main_frame,
+                self.policy.allows_fetch_current(url, request.is_redirect),
+            ) {
                 // Bound pending diagnostics independently of normal engine events.
                 let mut events = self.events.borrow_mut();
-                if events.iter().filter(|event| matches!(event, Event::View {
-                    event: ViewEvent::ResourceRequested(_), .. })).take(256).count() < 256 {
-                    events.push(Event::View { id: self.id, event: ViewEvent::ResourceRequested(observation) });
+                if events
+                    .iter()
+                    .filter(|event| {
+                        matches!(
+                            event,
+                            Event::View {
+                                event: ViewEvent::ResourceRequested(_),
+                                ..
+                            }
+                        )
+                    })
+                    .take(256)
+                    .count()
+                    < 256
+                {
+                    events.push(Event::View {
+                        id: self.id,
+                        event: ViewEvent::ResourceRequested(observation),
+                    });
                 }
             }
         }

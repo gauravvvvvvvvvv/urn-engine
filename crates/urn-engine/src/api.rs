@@ -258,14 +258,33 @@ pub struct RequestObservation {
 }
 
 impl RequestObservation {
-    pub fn new(url: &Url, method: &str, redirect: bool, main_frame: bool, host_policy_allowed: bool) -> Option<Self> {
-        if !matches!(url.scheme(), "http" | "https") || url.host().is_none() { return None; }
+    pub fn new(
+        url: &Url,
+        method: &str,
+        redirect: bool,
+        main_frame: bool,
+        host_policy_allowed: bool,
+    ) -> Option<Self> {
+        if !matches!(url.scheme(), "http" | "https") || url.host().is_none() {
+            return None;
+        }
         let origin = url.origin().ascii_serialization();
-        if origin.len() > 512 { return None; }
-        let method = if method.len() <= 24 && method.bytes().all(|b| b.is_ascii_uppercase() || b == b'-') {
-            method.to_owned()
-        } else { "OTHER".to_owned() };
-        Some(Self { origin, method, redirect, main_frame, host_policy_allowed })
+        if origin.len() > 512 {
+            return None;
+        }
+        let method =
+            if method.len() <= 24 && method.bytes().all(|b| b.is_ascii_uppercase() || b == b'-') {
+                method.to_owned()
+            } else {
+                "OTHER".to_owned()
+            };
+        Some(Self {
+            origin,
+            method,
+            redirect,
+            main_frame,
+            host_policy_allowed,
+        })
     }
 }
 
@@ -287,7 +306,10 @@ pub enum ViewEvent {
     Console(String),
     ResourceRequested(RequestObservation),
     /// Untrusted page-derived developer diagnostic, correlated by host request ID.
-    DomOutline { request: u64, result: Result<String, EngineError> },
+    DomOutline {
+        request: u64,
+        result: Result<String, EngineError>,
+    },
     PermissionDenied(String),
     NewWindowDenied,
     CloseRequested,
@@ -305,9 +327,15 @@ pub enum Event {
 /// A host-owned window provider. The engine retains it until its auxiliary
 /// rendering context and view have been destroyed.
 #[cfg(all(windows, feature = "servo-backend"))]
-pub trait NativeSurfaceOwner: raw_window_handle::HasWindowHandle + raw_window_handle::HasDisplayHandle {}
+pub trait NativeSurfaceOwner:
+    raw_window_handle::HasWindowHandle + raw_window_handle::HasDisplayHandle
+{
+}
 #[cfg(all(windows, feature = "servo-backend"))]
-impl<T: raw_window_handle::HasWindowHandle + raw_window_handle::HasDisplayHandle> NativeSurfaceOwner for T {}
+impl<T: raw_window_handle::HasWindowHandle + raw_window_handle::HasDisplayHandle> NativeSurfaceOwner
+    for T
+{
+}
 
 /// A single host-thread session. Command results acknowledge submission.
 /// Load, frame and screenshot events arrive after the host calls [Session::poll].
@@ -332,22 +360,42 @@ pub struct DocumentSources {
 
 pub trait Session {
     #[cfg(feature = "local-debugger")]
-    fn document_sources_request(&mut self, _id: ViewId) -> Result<(), EngineError> { Err(EngineError::Unsupported) }
+    fn document_sources_request(&mut self, _id: ViewId) -> Result<(), EngineError> {
+        Err(EngineError::Unsupported)
+    }
     #[cfg(feature = "local-debugger")]
-    fn document_sources_poll(&mut self) -> Result<Option<DocumentSources>, EngineError> { Err(EngineError::Unsupported) }
+    fn document_sources_poll(&mut self) -> Result<Option<DocumentSources>, EngineError> {
+        Err(EngineError::Unsupported)
+    }
     #[cfg(feature = "local-debugger")]
-    fn document_sources_pending(&self) -> bool { false }
+    fn document_sources_pending(&self) -> bool {
+        false
+    }
     #[cfg(feature = "local-debugger")]
     fn document_sources_cancel(&mut self) {}
     #[cfg(feature = "local-debugger")]
-    fn debugger_action(&mut self, _action: crate::DebugAction) -> Result<(), EngineError> { Err(EngineError::Unsupported) }
+    fn debugger_action(&mut self, _action: crate::DebugAction) -> Result<(), EngineError> {
+        Err(EngineError::Unsupported)
+    }
     #[cfg(feature = "local-debugger")]
-    fn debugger_breakpoint(&mut self, _source:&str, _line:u32, _column:u32, _remove:bool) -> Result<(), EngineError> { Err(EngineError::Unsupported) }
+    fn debugger_breakpoint(
+        &mut self,
+        _source: &str,
+        _line: u32,
+        _column: u32,
+        _remove: bool,
+    ) -> Result<(), EngineError> {
+        Err(EngineError::Unsupported)
+    }
     /// Privileged synthetic fixture output; may contain page content. Do not log.
     #[cfg(feature = "local-debugger")]
-    fn debugger_poll(&mut self) -> Result<Option<serde_json::Value>, EngineError> { Err(EngineError::Unsupported) }
+    fn debugger_poll(&mut self) -> Result<Option<serde_json::Value>, EngineError> {
+        Err(EngineError::Unsupported)
+    }
     #[cfg(feature = "local-debugger")]
-    fn debugger_pending(&self) -> Result<bool, EngineError> { Err(EngineError::Unsupported) }
+    fn debugger_pending(&self) -> Result<bool, EngineError> {
+        Err(EngineError::Unsupported)
+    }
     #[cfg(feature = "local-debugger")]
     fn debugger_revoke(&mut self) {}
     fn capabilities(&self) -> Capabilities;
@@ -360,7 +408,11 @@ pub trait Session {
     }
     /// Create a hidden auxiliary view on an independently owned native child window.
     #[cfg(all(windows, feature = "servo-backend"))]
-    fn create_native_auxiliary(&mut self, _window: Box<dyn NativeSurfaceOwner>, _viewport: Viewport) -> Result<ViewId, EngineError> {
+    fn create_native_auxiliary(
+        &mut self,
+        _window: Box<dyn NativeSurfaceOwner>,
+        _viewport: Viewport,
+    ) -> Result<ViewId, EngineError> {
         Err(EngineError::Unsupported)
     }
     /// Show or hide an auxiliary view without changing the primary view.
@@ -376,27 +428,46 @@ pub trait Session {
     fn focus(&mut self, id: ViewId, focused: bool) -> Result<(), EngineError>;
     fn resize(&mut self, id: ViewId, viewport: Viewport) -> Result<(), EngineError>;
     fn input(&mut self, id: ViewId, input: Input) -> Result<(), EngineError>;
-    fn set_page_zoom(&mut self, _id: ViewId, _zoom: f32) -> Result<(), EngineError> { Err(EngineError::Unsupported) }
+    fn set_page_zoom(&mut self, _id: ViewId, _zoom: f32) -> Result<(), EngineError> {
+        Err(EngineError::Unsupported)
+    }
     fn request_screenshot(&mut self, id: ViewId) -> Result<(), EngineError>;
     fn present(&mut self, id: ViewId) -> Result<(), EngineError>;
     fn poll(&mut self) -> Vec<Event>;
     /// Opt-in diagnostics only. A backend may not expose request observations.
     /// Request bounded top-level DOM tag names only; no arbitrary script API.
-    fn request_dom_outline(&mut self, _id: ViewId, _request: u64) -> Result<(), EngineError> { Err(EngineError::Unsupported) }
-    fn observe_responses(&mut self, _enabled: bool) -> Result<(), EngineError> { Err(EngineError::Unsupported) }
-    fn drain_response_metadata(&mut self) -> Result<(Vec<ResponseMetadata>, u64), EngineError> { Err(EngineError::Unsupported) }
-    fn observe_requests(&mut self, _enabled: bool) -> Result<(), EngineError> { Err(EngineError::Unsupported) }
+    fn request_dom_outline(&mut self, _id: ViewId, _request: u64) -> Result<(), EngineError> {
+        Err(EngineError::Unsupported)
+    }
+    fn observe_responses(&mut self, _enabled: bool) -> Result<(), EngineError> {
+        Err(EngineError::Unsupported)
+    }
+    fn drain_response_metadata(&mut self) -> Result<(Vec<ResponseMetadata>, u64), EngineError> {
+        Err(EngineError::Unsupported)
+    }
+    fn observe_requests(&mut self, _enabled: bool) -> Result<(), EngineError> {
+        Err(EngineError::Unsupported)
+    }
     /// Experimental native chrome-only direct attachment. No renderer-provided
     /// request IDs, cookies or redirect following. Caller must obtain consent.
     #[cfg(all(windows, feature = "owned-download"))]
-    fn start_direct_attachment(&mut self, _url: &Url, _limit: u64, _confirmed: bool)
-        -> Result<servo_net::urn_original_stream::OwnedDownload, EngineError>
-    { Err(EngineError::Unsupported) }
+    fn start_direct_attachment(
+        &mut self,
+        _url: &Url,
+        _limit: u64,
+        _confirmed: bool,
+    ) -> Result<servo_net::urn_original_stream::OwnedDownload, EngineError> {
+        Err(EngineError::Unsupported)
+    }
     /// Request an HTTP-cache clear. This does not clear all site data.
-    fn clear_http_cache(&mut self) -> Result<(), EngineError> { Err(EngineError::Unsupported) }
+    fn clear_http_cache(&mut self) -> Result<(), EngineError> {
+        Err(EngineError::Unsupported)
+    }
     /// Request clearing cookies and Web Storage (local/session) across known sites.
     /// Does not cover IndexedDB, Cache API, HSTS, history or secure erasure.
-    fn clear_cookies_and_web_storage(&mut self) -> Result<(), EngineError> { Err(EngineError::Unsupported) }
+    fn clear_cookies_and_web_storage(&mut self) -> Result<(), EngineError> {
+        Err(EngineError::Unsupported)
+    }
     fn shutdown(self)
     where
         Self: Sized,
@@ -410,14 +481,30 @@ mod tests {
 
     #[test]
     fn observation_never_exposes_path_query_fragment_or_credentials() {
-        let url = Url::parse("https://user:password@example.com:8443/private?token=secret#fragment").unwrap();
+        let url =
+            Url::parse("https://user:password@example.com:8443/private?token=secret#fragment")
+                .unwrap();
         let observation = RequestObservation::new(&url, "GET", true, false, false).unwrap();
         assert_eq!(observation.origin, "https://example.com:8443");
         assert_eq!(observation.method, "GET");
         assert!(observation.redirect);
         assert!(!observation.host_policy_allowed);
-        assert_eq!(RequestObservation::new(&url, "secret\nvalue", false, false, true).unwrap().method, "OTHER");
-        assert!(RequestObservation::new(&Url::parse("data:text/plain,secret").unwrap(), "GET", false, false, true).is_none());
+        assert_eq!(
+            RequestObservation::new(&url, "secret\nvalue", false, false, true)
+                .unwrap()
+                .method,
+            "OTHER"
+        );
+        assert!(
+            RequestObservation::new(
+                &Url::parse("data:text/plain,secret").unwrap(),
+                "GET",
+                false,
+                false,
+                true
+            )
+            .is_none()
+        );
     }
 
     #[test]

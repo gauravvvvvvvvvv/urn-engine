@@ -5,8 +5,12 @@ use urn_engine::{EngineError, RequestPolicy, Url};
 
 pub fn address_target(input: &str) -> Result<Url, EngineError> {
     let text = input.trim();
-    if text.is_empty() || text.len() > 16_384
-        || text.chars().any(|c| c.is_control() || c.is_whitespace() || c == '\\') {
+    if text.is_empty()
+        || text.len() > 16_384
+        || text
+            .chars()
+            .any(|c| c.is_control() || c.is_whitespace() || c == '\\')
+    {
         return Err(EngineError::InvalidUrl);
     }
     let explicit = text.contains("://") || text.eq_ignore_ascii_case("about:blank");
@@ -16,12 +20,16 @@ pub fn address_target(input: &str) -> Result<Url, EngineError> {
         // A missing scheme defaults to HTTPS. A bare word is not sent to a
         // third-party search provider, nor interpreted as a local filename.
         Url::parse(&format!("https://{text}"))
-    }.map_err(|_| EngineError::InvalidUrl)?;
+    }
+    .map_err(|_| EngineError::InvalidUrl)?;
     if !RequestPolicy::default().allows_url(&url) {
         return Err(EngineError::NavigationDenied);
     }
-    if !explicit && !url.host_str().is_some_and(|host|
-        host.contains('.') || host.eq_ignore_ascii_case("localhost") || host.starts_with('[')) {
+    if !explicit
+        && !url.host_str().is_some_and(|host| {
+            host.contains('.') || host.eq_ignore_ascii_case("localhost") || host.starts_with('[')
+        })
+    {
         return Err(EngineError::InvalidUrl);
     }
     Ok(url)
@@ -31,9 +39,15 @@ pub fn tab_label(title: Option<&str>, url: Option<&Url>) -> String {
     let title = title.unwrap_or_default().trim();
     let value = if title.is_empty() {
         url.and_then(Url::host_str).unwrap_or("New tab")
-    } else { title };
+    } else {
+        title
+    };
     let label: String = value.chars().filter(|c| !c.is_control()).take(80).collect();
-    if label.trim().is_empty() { "New tab".into() } else { label }
+    if label.trim().is_empty() {
+        "New tab".into()
+    } else {
+        label
+    }
 }
 
 // Browser accelerators follow the existing Servo reference shell conventions.
@@ -68,9 +82,18 @@ mod tests {
         ] {
             assert_eq!(address_target(input).unwrap().as_str(), expected, "{input}");
         }
-        for bad in ["", "search terms", "file:///C:/private", "javascript:alert(1)",
-            "https://user:pass@example.com", "data:text/plain,test", "example.com\\foo",
-            "https://example.com/\nfoo", "singleword", "ftp://example.com"] {
+        for bad in [
+            "",
+            "search terms",
+            "file:///C:/private",
+            "javascript:alert(1)",
+            "https://user:pass@example.com",
+            "data:text/plain,test",
+            "example.com\\foo",
+            "https://example.com/\nfoo",
+            "singleword",
+            "ftp://example.com",
+        ] {
             assert!(address_target(bad).is_err(), "{bad}");
         }
     }

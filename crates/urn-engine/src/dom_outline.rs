@@ -23,20 +23,32 @@ pub const OUTLINE_SCRIPT: &str = r#"
 /// Validate the page result again on the host. No attributes, values, text,
 /// arbitrary markup, terminal escapes, or page-controlled error messages.
 pub fn validate_outline(input: &str) -> Option<String> {
-    if input.len() > 128 * 82 { return None; }
-    if input.is_empty() { return Some(String::new()); }
+    if input.len() > 128 * 82 {
+        return None;
+    }
+    if input.is_empty() {
+        return Some(String::new());
+    }
     let mut count = 0;
     let mut previous = 0;
     for line in input.split('\n') {
         count += 1;
-        if count > 128 { return None; }
+        if count > 128 {
+            return None;
+        }
         let name = line.trim_start_matches(' ');
         let indent = line.len() - name.len();
-        if indent > 16 || indent % 2 != 0 || (count == 1 && indent != 0)
+        if indent > 16
+            || indent % 2 != 0
+            || (count == 1 && indent != 0)
             || (count > 1 && indent > previous + 2)
-            || name.is_empty() || name.len() > 64
+            || name.is_empty()
+            || name.len() > 64
             || !name.as_bytes()[0].is_ascii_alphabetic()
-            || !name.bytes().all(|b| b.is_ascii_alphanumeric() || matches!(b, b':' | b'_' | b'-')) {
+            || !name
+                .bytes()
+                .all(|b| b.is_ascii_alphanumeric() || matches!(b, b':' | b'_' | b'-'))
+        {
             return None;
         }
         previous = indent;
@@ -49,9 +61,18 @@ mod tests {
     use super::*;
     #[test]
     fn bounds_and_grammar() {
-        assert_eq!(validate_outline("html\n  body\n    main\n      input").as_deref(),
-            Some("html\n  body\n    main\n      input"));
-        for bad in ["html\n    body", "html\n  input value=secret", "<html>", "html\n  a\u{202e}", "html\n  x\r", " html"] {
+        assert_eq!(
+            validate_outline("html\n  body\n    main\n      input").as_deref(),
+            Some("html\n  body\n    main\n      input")
+        );
+        for bad in [
+            "html\n    body",
+            "html\n  input value=secret",
+            "<html>",
+            "html\n  a\u{202e}",
+            "html\n  x\r",
+            " html",
+        ] {
             assert!(validate_outline(bad).is_none(), "{bad:?}");
         }
         assert!(validate_outline(&vec!["html"; 129].join("\n")).is_none());

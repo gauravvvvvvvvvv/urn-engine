@@ -5,17 +5,17 @@ use std::ptr::null_mut;
 
 use raw_window_handle::{HasWindowHandle, RawWindowHandle};
 use windows_sys::Win32::Foundation::{HWND, LPARAM, LRESULT, WPARAM};
-use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
-    EnableWindow, GetFocus, GetKeyState, SetFocus, VK_CONTROL, VK_SHIFT, VK_MENU,
-    VK_RETURN, VK_TAB, VK_F5, VK_LEFT, VK_RIGHT,
-};
 use windows_sys::Win32::UI::Controls::EM_SETSEL;
+use windows_sys::Win32::UI::Input::KeyboardAndMouse::{
+    EnableWindow, GetFocus, GetKeyState, SetFocus, VK_CONTROL, VK_F5, VK_LEFT, VK_MENU, VK_RETURN,
+    VK_RIGHT, VK_SHIFT, VK_TAB,
+};
 use windows_sys::Win32::UI::Shell::{DefSubclassProc, RemoveWindowSubclass, SetWindowSubclass};
 use windows_sys::Win32::UI::WindowsAndMessaging::{
-    CB_ADDSTRING, CB_DELETESTRING, CB_GETCURSEL, CB_INSERTSTRING, CB_SETCURSEL, CBN_SELCHANGE, CBS_DROPDOWNLIST, GetDlgCtrlID,
-    CreateWindowExW, ES_AUTOHSCROLL, GetWindowTextW, SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW,
-    SetWindowPos, SetWindowTextW, WM_COMMAND, WM_KEYDOWN, WM_SYSKEYDOWN, WS_CHILD, WS_EX_CLIENTEDGE, WS_TABSTOP,
-    WS_VISIBLE,
+    CB_ADDSTRING, CB_DELETESTRING, CB_GETCURSEL, CB_INSERTSTRING, CB_SETCURSEL, CBN_SELCHANGE,
+    CBS_DROPDOWNLIST, CreateWindowExW, ES_AUTOHSCROLL, GetDlgCtrlID, GetWindowTextW,
+    SWP_NOACTIVATE, SWP_NOZORDER, SendMessageW, SetWindowPos, SetWindowTextW, WM_COMMAND,
+    WM_KEYDOWN, WM_SYSKEYDOWN, WS_CHILD, WS_EX_CLIENTEDGE, WS_TABSTOP, WS_VISIBLE,
 };
 use windows_sys::core::{PCWSTR, w};
 use winit::event_loop::EventLoopProxy;
@@ -98,16 +98,25 @@ unsafe extern "system" fn on_message(
     let action = match msg {
         WM_KEYDOWN | WM_SYSKEYDOWN => {
             let key = match wparam as u16 {
-                0x4c => "L", 0x44 => "D", 0x54 => "T", 0x57 => "W", 0x52 => "R",
-                VK_TAB => "Tab", VK_F5 => "F5", VK_LEFT => "Left", VK_RIGHT => "Right",
+                0x4c => "L",
+                0x44 => "D",
+                0x54 => "T",
+                0x57 => "W",
+                0x52 => "R",
+                VK_TAB => "Tab",
+                VK_F5 => "F5",
+                VK_LEFT => "Left",
+                VK_RIGHT => "Right",
                 _ => "",
             };
             // SAFETY: These query the registering UI thread's keyboard state.
             let (ctrl, shift, alt, address) = unsafe {
-                (GetKeyState(i32::from(VK_CONTROL)) < 0,
-                 GetKeyState(i32::from(VK_SHIFT)) < 0,
-                 GetKeyState(i32::from(VK_MENU)) < 0,
-                 GetDlgCtrlID(window) == i32::from(ADDRESS))
+                (
+                    GetKeyState(i32::from(VK_CONTROL)) < 0,
+                    GetKeyState(i32::from(VK_SHIFT)) < 0,
+                    GetKeyState(i32::from(VK_MENU)) < 0,
+                    GetDlgCtrlID(window) == i32::from(ADDRESS),
+                )
             };
             if address && wparam == usize::from(VK_RETURN) && !ctrl && !alt {
                 Some(GO)
@@ -120,7 +129,7 @@ unsafe extern "system" fn on_message(
                 }
                 action
             }
-        },
+        }
         WM_COMMAND if lparam != 0 => {
             let id = wparam as u16;
             let notification = (wparam >> 16) as u32;
@@ -193,8 +202,10 @@ impl Toolbar {
         let status = control(parent, STATUS, w!("STATIC"), w!("Ready"), 0, 0)?;
         let parent_subclass = Subclass::install(parent, proxy.clone())?;
         let mut control_subclasses = Vec::new();
-        for window in std::iter::once(address).chain(std::iter::once(views))
-            .chain(buttons.iter().map(|(window, _)| *window)) {
+        for window in std::iter::once(address)
+            .chain(std::iter::once(views))
+            .chain(buttons.iter().map(|(window, _)| *window))
+        {
             control_subclasses.push(Subclass::install(window, proxy.clone())?);
         }
         Ok(Self {

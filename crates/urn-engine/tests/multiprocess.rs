@@ -256,7 +256,10 @@ mod windows {
             .output();
         match result {
             Ok(output) if output.status.success() => {
-                println!("Memory snapshot (bytes):\n{}", String::from_utf8_lossy(&output.stdout));
+                println!(
+                    "Memory snapshot (bytes):\n{}",
+                    String::from_utf8_lossy(&output.stdout)
+                );
             }
             _ => eprintln!("Memory snapshot unavailable; not a security assertion"),
         }
@@ -292,21 +295,32 @@ mod windows {
                 }
             }
         });
-        observed.recv_timeout(Duration::from_secs(90))
+        observed
+            .recv_timeout(Duration::from_secs(90))
             .expect("browser host did not reach verified ready state");
         let before = content_children(parent_pid);
-        assert!(!before.is_empty(), "no live content processes before host death");
-        host.0.kill().expect("terminate only the isolated fixture host");
+        assert!(
+            !before.is_empty(),
+            "no live content processes before host death"
+        );
+        host.0
+            .kill()
+            .expect("terminate only the isolated fixture host");
         let status = host.0.wait().expect("reap terminated host");
-        assert!(!status.success(), "fixture host unexpectedly exited successfully");
+        assert!(
+            !status.success(),
+            "fixture host unexpectedly exited successfully"
+        );
         let deadline = Instant::now() + Duration::from_secs(15);
         loop {
             let remaining = content_children(parent_pid);
             if remaining.is_empty() {
                 break;
             }
-            assert!(Instant::now() < deadline,
-                "content processes survived abrupt host death: {remaining:?}");
+            assert!(
+                Instant::now() < deadline,
+                "content processes survived abrupt host death: {remaining:?}"
+            );
             thread::sleep(Duration::from_millis(100));
         }
         reader.join().expect("fixture output reader");
