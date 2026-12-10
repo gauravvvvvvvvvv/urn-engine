@@ -67,9 +67,15 @@ impl Viewport {
 #[derive(Debug, Clone, Default)]
 pub struct RequestPolicy {
     denied_hosts: Vec<Host<String>>,
+    literal_loopback_only: bool,
 }
 
 impl RequestPolicy {
+    /// Additional navigation and HTTP interception restriction for local UI fixtures.
+    /// Not a substitute for an OS-enforced network sandbox.
+    pub fn controlled_loopback() -> Self {
+        Self { literal_loopback_only: true, ..Self::default() }
+    }
     pub fn deny_host(&mut self, host: &str) -> Result<(), EngineError> {
         let host = Host::parse(host.trim_end_matches('.')).map_err(|_| EngineError::InvalidUrl)?;
         self.denied_hosts.push(host);
@@ -82,6 +88,11 @@ impl RequestPolicy {
                 url.username().is_empty()
                     && url.password().is_none()
                     && url.host().is_some_and(|host| {
+                        if self.literal_loopback_only && !matches!(&host,
+                            Host::Ipv4(ip) if ip.is_loopback()) && !matches!(&host,
+                            Host::Ipv6(ip) if ip.is_loopback()) {
+                            return false;
+                        }
                         !self
                             .denied_hosts
                             .iter()
@@ -113,7 +124,7 @@ impl RequestPolicy {
     /// Servo v0.8.0 reports the original URL again for redirect hops. With
     /// host rules configured, deny those hops because their target is unknown.
     pub fn allows_fetch(&self, original_url: &Url, is_redirect: bool) -> bool {
-        (!is_redirect || self.denied_hosts.is_empty())
+        (!is_redirect || (!self.literal_loopback_only && self.denied_hosts.is_empty()))
             && (matches!(original_url.scheme(), "data" | "blob") || self.allows_url(original_url))
     }
 }
@@ -574,5 +585,27 @@ mod tests {
         let data = Url::parse("data:text/plain,fixture").unwrap();
         assert!(policy.allows_fetch(&data, false));
         assert!(!policy.allows_url(&data));
+    }
+}
+
+#[cfg(test)]
+mod controlled_loopback_tests {
+    use super::*;
+    #[test]
+    fn literal_loopback_and_current_redirects_only() {
+        let p = RequestPolicy::controlled_loopback();
+        for value in ["http://127.0.0.1:8000/", "https://[::1]/", "about:blank"] {
+            assert!(p.allows_url(&Url::parse(value).unwrap()), "{value}");
+        }
+        for value in ["https://example.com/", "http://localhost/", "http://127.0.0.1.example.com/",
+            "http://192.168.1.1/", "http://[::ffff:127.0.0.1]/", "http://user@127.0.0.1/"] {
+            let url = Url::parse(value).unwrap();
+            assert!(!p.allows_url(&url), "{value}");
+            assert!(!p.allows_fetch_current(&url, true), "{value}");
+        }
+        let local = Url::parse("http://127.0.0.1/").unwrap();
+        assert!(p.allows_fetch_current(&local, true));
+        assert!(!p.allows_fetch(&local, true));
+        assert!(RequestPolicy::default().allows_url(&Url::parse("https://example.com/").unwrap()));
     }
 }
