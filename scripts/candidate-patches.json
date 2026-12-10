@@ -123,5 +123,15 @@
         ]
       ]
     }
-  ]
+  ],
+  "composed_manifests": {
+    "components/constellation/constellation.rs": [
+      "upstream/patches/debugger-pause-recovery/changes.json",
+      "upstream/patches/url-session-restore/changes.json"
+    ],
+    "components/script/event_loop/script_thread.rs": [
+      "upstream/patches/debugger-pause-recovery/changes.json",
+      "upstream/patches/navigation-cancel-cleanup/changes.json"
+    ]
+  }
 }
