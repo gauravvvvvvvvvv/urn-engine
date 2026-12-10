@@ -107,14 +107,24 @@ def build_patch(engine, source, plan):
                 load(rel, spec['upstream_blob'])
                 source_text = originals[rel]
                 ranges = anchor_ranges.setdefault(rel, [])
+                current_ranges = []
                 for anchor, _ in spec['replacements']:
-                    if not anchor or source_text.count(anchor) != 1:
+                    if not anchor:
+                        raise ValueError('empty shared-file anchor: ' + rel)
+                    if source_text.count(anchor) != 1:
+                        # The first reviewed manifest may contain its original
+                        # intentional chained edits; edit() verifies each
+                        # against its sequential output. Additional manifests
+                        # must address unique untouched original anchors.
+                        if len(prior) == 1:
+                            continue
                         raise ValueError('shared-file anchor not unique in original: ' + rel)
                     start = source_text.index(anchor)
                     end = start + len(anchor)
                     if any(start < right and left < end for left, right in ranges):
                         raise ValueError('overlapping original anchors: ' + rel)
-                    ranges.append((start, end))
+                    current_ranges.append((start, end))
+                ranges.extend(current_ranges)
             elif len(prior) > 1:
                 raise ValueError('overlapping selected manifests: ' + rel)
             edit(rel, spec['upstream_blob'], spec['replacements'])
