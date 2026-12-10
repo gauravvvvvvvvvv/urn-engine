@@ -76,6 +76,7 @@ impl RequestPolicy {
     pub fn controlled_loopback() -> Self {
         Self { literal_loopback_only: true, ..Self::default() }
     }
+    pub fn is_controlled_loopback(&self) -> bool { self.literal_loopback_only }
     pub fn deny_host(&mut self, host: &str) -> Result<(), EngineError> {
         let host = Host::parse(host.trim_end_matches('.')).map_err(|_| EngineError::InvalidUrl)?;
         self.denied_hosts.push(host);
@@ -387,7 +388,30 @@ pub struct DocumentSources {
     pub sources: Vec<String>,
 }
 
+/// Original navigation attachment state. The host must obtain native consent
+/// before persisting Ready bytes; no path or filename is accepted from content.
+#[cfg(all(windows, feature = "owned-download"))]
+pub enum AutoDownloadEvent {
+    Idle,
+    Receiving { received: u64 },
+    Ready { source: Url, bytes: Vec<u8> },
+    Failed,
+}
+
 pub trait Session {
+    /// Explicit host opt-in, restricted to the controlled loopback policy.
+    /// A visible view is required for admitting new navigation attachments.
+    #[cfg(all(windows, feature = "owned-download"))]
+    fn set_auto_download_view(&mut self, _view: Option<ViewId>) -> Result<(), EngineError> {
+        Err(EngineError::Unsupported)
+    }
+    #[cfg(all(windows, feature = "owned-download"))]
+    fn poll_auto_download(&mut self) -> Result<AutoDownloadEvent, EngineError> {
+        Err(EngineError::Unsupported)
+    }
+    #[cfg(all(windows, feature = "owned-download"))]
+    fn cancel_auto_download(&mut self) {}
+
     #[cfg(feature = "local-debugger")]
     fn document_sources_request(&mut self, _id: ViewId) -> Result<(), EngineError> {
         Err(EngineError::Unsupported)
