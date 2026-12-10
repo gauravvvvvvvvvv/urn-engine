@@ -318,7 +318,7 @@ impl Session for ServoSession {
         if self.pending_navigation.contains_key(&id) { return None; }
         let menus = self.menus.borrow();
         let (token, menu) = menus.get(&id)?;
-        let p = menu.position().origin;
+        let p = menu.position().min;
         let entries = menu.items().iter().map(|item| match item {
             servo::ContextMenuItem::Separator => MenuEntry::Separator,
             servo::ContextMenuItem::Item { label, enabled, .. } => MenuEntry::Item {

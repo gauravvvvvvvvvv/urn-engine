@@ -23,7 +23,7 @@
     },
     {
       "path": "upstream/patches/synthetic-autofill-transport/changes.json",
-      "blob": "e66ba3b0ebefd7773576cba38c6ce5ac62deefcb"
+      "blob": "413c83192d119489b52b84a21bc5829ef0299506"
     },
     {
       "path": "upstream/patches/webrender-alpha-mask/changes.json",
@@ -31,7 +31,7 @@
     },
     {
       "path": "upstream/patches/url-session-restore/changes.json",
-      "blob": "808a8f70f5b41383eebdd29d8272f9368eed7dcc"
+      "blob": "0272805c505dba010ef313fb0ec07ef4e205a87c"
     },
     {
       "path": "upstream/patches/navigation-cancel-cleanup/changes.json",

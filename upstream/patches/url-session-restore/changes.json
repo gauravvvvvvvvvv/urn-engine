@@ -38,6 +38,16 @@
           "        if let Some(webview) = self.webviews.get_mut(&webview_id) {\n            webview.send_screenshot_readiness_requests_to_pipelines(\n                &self.browsing_contexts,\n                &self.pipelines,\n            );\n        };\n        // Re-announce the committed entry after provisional navigation abort.\n        // The attachment URL never becomes a normal document history entry.\n        if self.browsing_contexts.contains_key(&BrowsingContextId::from(webview_id)) {\n            self.notify_history_changed(webview_id);\n        }\n    }\n\n    #[servo_tracing::instrument(skip_all)]\n    fn handle_load_finished_message("
         ]
       ]
+    },
+    {
+      "path": "components/constellation/tracing.rs",
+      "upstream_blob": "0f1031c12dbc8d2e94be7265da62890aea5bfb2c",
+      "replacements": [
+        [
+          "                Self::ClearSessionHistory(..) => target!(\"ClearHistory\"),\n",
+          "                Self::ClearSessionHistory(..) => target!(\"ClearHistory\"),\n                Self::UrnRestoreUrlSessionHistory(..) => target!(\"UrnRestoreUrlSessionHistory\"),\n"
+        ]
+      ]
     }
   ]
 }
