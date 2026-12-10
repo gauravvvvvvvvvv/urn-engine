@@ -155,6 +155,9 @@ impl ServoSession {
             dom_indexeddb_enabled: cfg!(feature = "persistent-profile"),
             dom_webgl2_enabled: cfg!(feature = "webgl"),
             dom_webgpu_enabled: cfg!(feature = "webgpu"),
+            // Upstream experimental APIs; capture permission remains denied by the host.
+            dom_webrtc_enabled: cfg!(feature = "experimental-webrtc"),
+            dom_serviceworker_enabled: cfg!(feature = "experimental-service-workers"),
             #[cfg(feature = "local-debugger")]
             devtools_server_enabled: false,
             ..Default::default()

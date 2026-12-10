@@ -9,6 +9,9 @@ license.workspace = true
 media-gstreamer = ["servo-backend", "servo/media-gstreamer"]
 webgl = ["servo-backend", "servo/webgl"]
 webgpu = ["servo-backend", "servo/webgpu"]
+# Deliberate opt-in until real Windows compatibility and confinement pass.
+experimental-webrtc = ["media-gstreamer"]
+experimental-service-workers = ["servo-backend"]
 renderer-confinement-gate = ["servo-multiprocess"]
 persistent-profile = ["servo-backend", "dep:servo_storage"]
 servo-multiprocess = ["servo-backend", "servo/multiprocess"]
