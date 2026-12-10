@@ -104,12 +104,14 @@ def close_window(pid):
     user.EnumWindows.argtypes=[callback,wintypes.LPARAM]; user.EnumWindows.restype=wintypes.BOOL
     user.GetWindowThreadProcessId.argtypes=[wintypes.HWND,ctypes.POINTER(wintypes.DWORD)]
     user.IsWindowVisible.argtypes=[wintypes.HWND]; user.IsWindowVisible.restype=wintypes.BOOL
+    user.GetDlgItem.argtypes=[wintypes.HWND,ctypes.c_int]; user.GetDlgItem.restype=wintypes.HWND
     user.PostMessageW.argtypes=[wintypes.HWND,wintypes.UINT,wintypes.WPARAM,wintypes.LPARAM]; user.PostMessageW.restype=wintypes.BOOL
     found=[]
     @callback
     def visit(hwnd,_):
         owner=wintypes.DWORD(); user.GetWindowThreadProcessId(hwnd,ctypes.byref(owner))
-        if owner.value==pid and user.IsWindowVisible(hwnd): found.append(hwnd)
+        if owner.value==pid and user.IsWindowVisible(hwnd) and user.GetDlgItem(hwnd,9):
+            found.append(hwnd)
         return True
     user.EnumWindows(visit,0)
     return len(found)==1 and bool(user.PostMessageW(found[0],0x10,0,0))

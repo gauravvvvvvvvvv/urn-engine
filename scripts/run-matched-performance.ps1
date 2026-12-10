@@ -24,12 +24,12 @@ $fixture = Join-Path $PSScriptRoot '../tests/fixtures/performance/index.html'
 $fixtureHash = (Get-FileHash -LiteralPath $fixture -Algorithm SHA256).Hash.ToLowerInvariant()
 $served = (Invoke-WebRequest -Uri $Url -UseBasicParsing).Content
 if ($served -notmatch 'URN performance fixture') { throw 'Wrong loopback fixture.' }
-$keys = @('URN_SESSION_FILE','URN_LIBRARY_FILE','URN_SITE_PROFILE_DIR','URN_ADBLOCK_FILTERS','URN_EXPERIMENTAL_MULTIPROCESS')
+$keys = @('URN_SESSION_FILE','URN_LIBRARY_FILE','URN_SITE_PROFILE_DIR','URN_ADBLOCK_FILTERS','URN_EXPERIMENTAL_MULTIPROCESS','URN_DOCUMENT_INSPECTOR')
 $original = @{}
 foreach ($key in $keys) { $original[$key] = [Environment]::GetEnvironmentVariable($key,'Process') }
 $records = [Collections.Generic.List[object]]::new()
 try {
-    foreach ($key in $keys) { [Environment]::SetEnvironmentVariable($key,$null,'Process') }
+    foreach ($key in $keys) { Remove-Item -LiteralPath "Env:$key" -ErrorAction SilentlyContinue }
     if ($ProcessMode -eq 'multi') { $env:URN_EXPERIMENTAL_MULTIPROCESS = '1' }
     for ($i=0; $i -lt $Pairs; $i++) {
         $order = if ($i % 2 -eq 0) { @('baseline','candidate') } else { @('candidate','baseline') }
@@ -53,5 +53,11 @@ try {
         try { $writer.WriteLine($json) } finally { $writer.Dispose() }
     } finally { $stream.Dispose() }
 } finally {
-    foreach ($key in $keys) { [Environment]::SetEnvironmentVariable($key,$original[$key],'Process') }
+    foreach ($key in $keys) {
+        if ($null -eq $original[$key]) {
+            Remove-Item -LiteralPath "Env:$key" -ErrorAction SilentlyContinue
+        } else {
+            Set-Item -LiteralPath "Env:$key" -Value $original[$key]
+        }
+    }
 }
