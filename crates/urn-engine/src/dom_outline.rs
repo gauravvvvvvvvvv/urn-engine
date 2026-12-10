@@ -1,5 +1,6 @@
 // SPDX-License-Identifier: MPL-2.0
 //! Developer-only page-provided DOM outline; never used for security decisions.
+#[cfg(all(windows, feature = "servo-backend"))]
 pub const OUTLINE_SCRIPT: &str = r#"
 (() => {
   const root = document.documentElement;

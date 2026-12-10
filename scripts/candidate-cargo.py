@@ -125,7 +125,7 @@ class Tests(unittest.TestCase):
 def main():
     p = argparse.ArgumentParser(description=__doc__)
     p.add_argument('--source', type=Path)
-    p.add_argument('--config', type=Path, help='new Cargo config file; never overwrite')
+    p.add_argument('--config', type=Path, help='new Cargo config file in a directory, such as .cargo/servo.toml')
     p.add_argument('--metadata', type=Path, help='full cargo metadata JSON from the configured candidate build')
     p.add_argument('--self-test', action='store_true')
     a = p.parse_args()
@@ -141,6 +141,9 @@ def main():
         resolved = verify_graph(json.loads(a.metadata.read_text(encoding='utf-8-sig')), paths)
         print(f'{len(resolved)} resolved Servo package identities verified')
     if a.config:
+        parent = a.config.resolve().parent
+        if parent == parent.parent:
+            p.error('place the Cargo config inside a directory instead of directly at the drive root')
         with a.config.open('x', encoding='utf-8', newline='\n') as file:
             file.write(render_config(paths))
         print(f'{len(paths)} local package overrides written; resolve metadata before building')
