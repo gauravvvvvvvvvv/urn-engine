@@ -32,6 +32,10 @@
     {
       "path": "upstream/patches/url-session-restore/changes.json",
       "blob": "24bc79475556364bda0927957dc2a224ac03be89"
+    },
+    {
+      "path": "upstream/patches/navigation-cancel-cleanup/changes.json",
+      "blob": "28747d2fa1910c86853580d32e9044adc6caee45"
     }
   ],
   "overlays": [
