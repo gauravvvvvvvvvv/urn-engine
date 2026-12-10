@@ -1,0 +1,176 @@
+// SPDX-License-Identifier: MPL-2.0
+#![cfg(all(windows, feature = "owned-download", feature = "url-session-restore"))]
+
+use std::io::{BufRead, BufReader, Write};
+use std::net::TcpListener;
+use std::sync::{Arc, Mutex, atomic::{AtomicBool, Ordering}};
+use std::thread;
+use std::time::{Duration, Instant};
+use urn_engine::{AutoDownloadEvent, EngineConfig, Event, Input, MouseButton, NavigationState,
+    Point, RequestPolicy, Session, Url, UrlHistory, ViewEvent, ViewId, Viewport, start_offscreen};
+
+const PAYLOAD: &[u8] = b"URN original attachment\n";
+
+struct Fixture {
+    port: u16,
+    requests: Arc<Mutex<Vec<(String, bool)>>>,
+    stop: Arc<AtomicBool>,
+    worker: Option<thread::JoinHandle<()>>,
+}
+impl Fixture {
+    fn start() -> Self {
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        listener.set_nonblocking(true).unwrap();
+        let port = listener.local_addr().unwrap().port();
+        let requests = Arc::new(Mutex::new(Vec::new()));
+        let seen = requests.clone();
+        let stop = Arc::new(AtomicBool::new(false));
+        let shutdown = stop.clone();
+        let worker = thread::spawn(move || {
+            while !shutdown.load(Ordering::Acquire) {
+                let (mut socket, _) = match listener.accept() {
+                    Ok(connection) => connection,
+                    Err(e) if e.kind() == std::io::ErrorKind::WouldBlock => {
+                        thread::sleep(Duration::from_millis(5)); continue;
+                    }
+                    Err(e) => panic!("fixture accept: {e}"),
+                };
+                socket.set_nonblocking(false).unwrap();
+                socket.set_read_timeout(Some(Duration::from_secs(2))).unwrap();
+                socket.set_write_timeout(Some(Duration::from_secs(2))).unwrap();
+                let mut reader = BufReader::new(&socket);
+                let mut line = String::new();
+                if reader.read_line(&mut line).is_err() { continue; }
+                let path = line.split_whitespace().nth(1).unwrap_or("").to_owned();
+                let mut cookie = false;
+                loop {
+                    line.clear();
+                    match reader.read_line(&mut line) {
+                        Ok(0) | Err(_) => break,
+                        Ok(_) if line == "\r\n" => break,
+                        Ok(_) => {
+                            if line.to_ascii_lowercase().starts_with("cookie:") && line.contains("urn_fixture=synthetic") {
+                                cookie = true;
+                            }
+                        }
+                    }
+                }
+                drop(reader);
+                seen.lock().unwrap().push((path.clone(), cookie));
+                let (kind, extra, body) = if path == "/attachment" {
+                    ("application/octet-stream", "Content-Disposition: attachment; filename=ignored.bin\r\n", PAYLOAD.to_vec())
+                } else {
+                    ("text/html; charset=utf-8", "Set-Cookie: urn_fixture=synthetic; Path=/\r\n",
+                        format!("<!doctype html><title>Fixture {path}</title><style>body{{margin:0}}a{{display:block;width:220px;height:60px}}</style><a href='/attachment'>Download fixture</a>").into_bytes())
+                };
+                let header = format!("HTTP/1.1 200 OK\r\nContent-Type: {kind}\r\n{extra}Cache-Control: no-store\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", body.len());
+                let _ = socket.write_all(header.as_bytes()).and_then(|_| socket.write_all(&body));
+            }
+        });
+        Self { port, requests, stop, worker: Some(worker) }
+    }
+    fn url(&self, path: &str) -> Url { Url::parse(&format!("http://127.0.0.1:{}{path}", self.port)).unwrap() }
+    fn count(&self, path: &str) -> usize { self.requests.lock().unwrap().iter().filter(|(p, _)| p == path).count() }
+}
+impl Drop for Fixture {
+    fn drop(&mut self) {
+        self.stop.store(true, Ordering::Release);
+        if let Some(worker) = self.worker.take() { worker.join().unwrap(); }
+    }
+}
+
+fn spin(session: &mut dyn Session, label: &str, mut ready: impl FnMut(&mut dyn Session, &[Event]) -> bool) {
+    let deadline = Instant::now() + Duration::from_secs(20);
+    while Instant::now() < deadline {
+        let events = session.poll();
+        assert!(!events.iter().any(|event| matches!(event, Event::BackendError(_) |
+            Event::View { event: ViewEvent::Crashed, .. })), "engine failure in {label}");
+        if ready(session, &events) { return; }
+        thread::sleep(Duration::from_millis(10));
+    }
+    panic!("timed out: {label}");
+}
+
+fn wait_loaded(session: &mut dyn Session, view: ViewId, url: &Url) {
+    let mut complete = false;
+    spin(session, "committed document", |session, events| {
+        complete |= events.iter().any(|event| matches!(event, Event::View { id, event: ViewEvent::LoadState(NavigationState::Complete) } if *id == view));
+        complete && session.history_snapshot(view).is_some_and(|h| h.entries.get(h.current) == Some(url))
+    });
+}
+
+#[test]
+fn original_attachment_and_native_restored_back_forward_history() {
+    let fixture = Fixture::start();
+    let mut session = start_offscreen(EngineConfig {
+        policy: RequestPolicy::controlled_loopback(), native_context_menus: true, ..Default::default()
+    }, Viewport::new(640, 480, 1.0).unwrap()).unwrap();
+    let a = fixture.url("/a");
+    let b = fixture.url("/b");
+    let c = fixture.url("/c");
+    let attachment = fixture.url("/attachment");
+    let view = session.create_view_at(Viewport::new(640, 480, 1.0).unwrap(), &b).unwrap();
+    session.show(Some(view)).unwrap();
+    wait_loaded(&mut session, view, &b);
+    let saved = UrlHistory { entries: vec![a.clone(), b.clone(), c.clone()], current: 1 };
+    session.restore_url_history(view, &saved).unwrap();
+    let mut acknowledged = false;
+    spin(&mut session, "actual history import", |session, _| {
+        if !acknowledged {
+            if let Some(result) = session.history_restore_result(view).unwrap() {
+                assert!(result, "constellation rejected fresh matching document");
+                acknowledged = true;
+            }
+        }
+        acknowledged && session.history_snapshot(view).as_ref() == Some(&saved)
+    });
+    assert_eq!(fixture.count("/a"), 0);
+    assert_eq!(fixture.count("/b"), 1);
+    assert_eq!(fixture.count("/c"), 0);
+    session.back(view).unwrap();
+    wait_loaded(&mut session, view, &a);
+    assert_eq!(fixture.count("/a"), 1);
+    session.forward(view).unwrap();
+    spin(&mut session, "forward to live current", |session, _| {
+        session.history_snapshot(view).is_some_and(|h| h.entries.get(h.current) == Some(&b))
+    });
+    session.forward(view).unwrap();
+    wait_loaded(&mut session, view, &c);
+    assert_eq!(fixture.count("/c"), 1);
+
+    // Physical page input, not a separate download API or a second request.
+    session.present(view).unwrap();
+    session.focus(view, true).unwrap();
+    session.set_auto_download_view(Some(view)).unwrap();
+    let point = Point { x: 30.0, y: 20.0 };
+    session.input(view, Input::PointerMoved(point)).unwrap();
+    session.input(view, Input::PointerButton { point, button: MouseButton::Left, pressed: true }).unwrap();
+    session.input(view, Input::PointerButton { point, button: MouseButton::Left, pressed: false }).unwrap();
+    spin(&mut session, "page attachment takeover", |session, events| {
+        assert!(!events.iter().any(|e| matches!(e, Event::View { id, event: ViewEvent::UrlChanged(url) } if *id == view && url == &attachment)));
+        match session.poll_auto_download().unwrap() {
+            AutoDownloadEvent::Ready { view: Some(owner), source, bytes } => {
+                assert_eq!(owner, view);
+                assert_eq!(source, attachment);
+                assert_eq!(bytes, PAYLOAD);
+                true
+            }
+            AutoDownloadEvent::Failed { .. } => panic!("original attachment transfer failed"),
+            _ => false,
+        }
+    });
+    assert_eq!(fixture.count("/attachment"), 1, "original navigation must not be refetched");
+    assert!(fixture.requests.lock().unwrap().iter().any(|(path, cookie)| path == "/attachment" && *cookie),
+        "original navigation must preserve the actual fixture session cookie");
+    assert_eq!(session.history_snapshot(view).unwrap().entries.last(), Some(&c));
+
+    // Let the terminal cancelled response release its provisional pipeline.
+    let deadline = Instant::now() + Duration::from_millis(500);
+    while Instant::now() < deadline { session.poll(); thread::sleep(Duration::from_millis(10)); }
+    session.navigate(view, &fixture.url("/after")).unwrap();
+    wait_loaded(&mut session, view, &fixture.url("/after"));
+    session.set_auto_download_view(None).unwrap();
+    session.destroy_view(view).unwrap();
+    session.shutdown();
+    println!("URN_INTEGRATED_BROWSER_SERVICES=PASS");
+}
