@@ -11,7 +11,7 @@ import tempfile
 import unittest
 
 PIN = '4e136d8ef31b7c4748fbfac606ca463f3efd7537'
-EXISTING = {'lib.rs', 'resource_thread.rs'}
+EXISTING = {'lib.rs', 'resource_thread.rs', 'request_interceptor.rs'}
 NEW = 'urn_original_stream.rs'
 
 
@@ -23,7 +23,7 @@ def patch_text(root, manifest):
     if manifest.get('revision') != PIN or manifest.get('package') != 'servo-net':
         raise ValueError('unexpected manifest revision/package')
     specs = manifest['files']
-    if len(specs)!=2 or {s['path'] for s in specs}!=EXISTING or manifest['new_file']['path']!=NEW:
+    if len(specs)!=len(EXISTING) or {s['path'] for s in specs}!=EXISTING or manifest['new_file']['path']!=NEW:
         raise ValueError('unexpected patch paths')
     net = root/'components/net'
     if net.resolve()!=net or not net.is_dir(): raise ValueError('unexpected source directory')
