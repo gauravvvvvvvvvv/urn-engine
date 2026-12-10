@@ -22,6 +22,8 @@ response-metadata = ["brave-content-blocking"]
 local-debugger = ["servo-backend", "servo/devtools", "dep:serde_json"]
 # Requires original-fetch-stream and host-download-api upstream patches.
 owned-download = ["servo-backend", "dep:servo_net"]
+# Requires the reviewed URL-only joint-history restoration patch.
+url-session-restore = ["servo-backend"]
 servo-backend = ["dep:dpi", "dep:euclid", "dep:raw-window-handle", "dep:servo"]
 
 [dependencies]
