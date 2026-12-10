@@ -104,7 +104,14 @@ struct ServoSession {
 }
 
 impl Drop for ServoSession {
-    fn drop(&mut self) { self.menus.borrow_mut().clear(); }
+    fn drop(&mut self) {
+        self.menus.borrow_mut().clear();
+        #[cfg(feature = "owned-download")]
+        if self.policy.is_controlled_loopback() {
+            servo_net::urn_original_stream::set_auto_download_view(None);
+            servo_net::urn_original_stream::cancel_auto_download();
+        }
+    }
 }
 
 impl ServoSession {
@@ -793,6 +800,37 @@ impl Session for ServoSession {
             });
         }
         Ok(())
+    }
+
+    #[cfg(feature = "owned-download")]
+    fn set_auto_download_view(&mut self, view: Option<ViewId>) -> Result<(), EngineError> {
+        if !self.policy.is_controlled_loopback() { return Err(EngineError::NavigationDenied); }
+        let view = match view {
+            Some(id) => Some(self.visible(id)?.id()),
+            None => None,
+        };
+        servo_net::urn_original_stream::set_auto_download_view(view);
+        Ok(())
+    }
+
+    #[cfg(feature = "owned-download")]
+    fn poll_auto_download(&mut self) -> Result<crate::AutoDownloadEvent, EngineError> {
+        if !self.policy.is_controlled_loopback() { return Err(EngineError::NavigationDenied); }
+        use servo_net::urn_original_stream::AutoDownloadEvent as E;
+        Ok(match servo_net::urn_original_stream::poll_auto_download() {
+            E::Idle => crate::AutoDownloadEvent::Idle,
+            E::Receiving { received } => crate::AutoDownloadEvent::Receiving { received },
+            E::Ready { source, bytes } if self.policy.allows_url(source.as_url()) =>
+                crate::AutoDownloadEvent::Ready { source: source.as_url().clone(), bytes },
+            E::Ready { .. } | E::Failed => crate::AutoDownloadEvent::Failed,
+        })
+    }
+
+    #[cfg(feature = "owned-download")]
+    fn cancel_auto_download(&mut self) {
+        if self.policy.is_controlled_loopback() {
+            servo_net::urn_original_stream::cancel_auto_download();
+        }
     }
 
     #[cfg(feature = "owned-download")]
