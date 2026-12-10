@@ -867,12 +867,20 @@ impl Session for ServoSession {
     fn poll_auto_download(&mut self) -> Result<crate::AutoDownloadEvent, EngineError> {
         if !self.policy.is_controlled_loopback() { return Err(EngineError::NavigationDenied); }
         use servo_net::urn_original_stream::AutoDownloadEvent as E;
+        let view_id = |owner| self.views.iter().find_map(|(id, (view, _))| (view.id() == owner).then_some(*id));
         Ok(match servo_net::urn_original_stream::poll_auto_download() {
             E::Idle => crate::AutoDownloadEvent::Idle,
-            E::Receiving { received } => crate::AutoDownloadEvent::Receiving { received },
-            E::Ready { source, bytes } if self.policy.allows_url(source.as_url()) =>
-                crate::AutoDownloadEvent::Ready { source: source.as_url().clone(), bytes },
-            E::Ready { .. } | E::Failed => crate::AutoDownloadEvent::Failed,
+            E::Receiving { view, source, received } => crate::AutoDownloadEvent::Receiving {
+                view: view_id(view), source: source.as_url().clone(), received,
+            },
+            E::Ready { view, source, bytes } if self.policy.allows_url(source.as_url()) =>
+                crate::AutoDownloadEvent::Ready { view: view_id(view), source: source.as_url().clone(), bytes },
+            E::Ready { view, source, .. } => crate::AutoDownloadEvent::Failed {
+                view: view_id(view), source: Some(source.as_url().clone()),
+            },
+            E::Failed { view, source } => crate::AutoDownloadEvent::Failed {
+                view: view.and_then(view_id), source: source.map(|url| url.as_url().clone()),
+            },
         })
     }
 
