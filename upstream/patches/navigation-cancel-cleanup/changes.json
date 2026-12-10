@@ -1,0 +1,15 @@
+{
+  "revision": "4e136d8ef31b7c4748fbfac606ca463f3efd7537",
+  "files": [
+    {
+      "path": "components/script/event_loop/script_thread.rs",
+      "upstream_blob": "0519cea753e6ab2a872a21aee66606abfe1ba222",
+      "replacements": [
+        [
+          "    fn handle_fetch_eof(\n        &self,\n        cx: &mut JSContext,\n        id: PipelineId,\n        eof: Result<(), NetworkError>,\n        timing: ResourceFetchTiming,\n    ) {\n        let idx = self",
+          "    fn handle_fetch_eof(\n        &self,\n        cx: &mut JSContext,\n        id: PipelineId,\n        eof: Result<(), NetworkError>,\n        timing: ResourceFetchTiming,\n    ) {\n        // A cancelled provisional top-level navigation has no document.\n        // Abort its constellation pending change only at terminal EOF:\n        // an attachment takeover may still own the original network body\n        // between cancelled metadata and the final cancelled callback.\n        if matches!(&eof, Err(NetworkError::LoadCancelled)) {\n            let cancelled = {\n                let mut loads = self.incomplete_loads.borrow_mut();\n                loads.iter().position(|load| load.pipeline_id == id && load.parent_info.is_none())\n                    .map(|index| loads.remove(index))\n            };\n            if let Some(load) = cancelled {\n                self.incomplete_parser_contexts.0.borrow_mut().retain(|(pipeline, _)| *pipeline != id);\n                let _ = self.senders.pipeline_to_constellation_sender.send((\n                    load.webview_id(), id, ScriptToConstellationMessage::AbortLoadUrl,\n                ));\n                return;\n            }\n        }\n        let idx = self"
+        ]
+      ]
+    }
+  ]
+}
