@@ -1,5 +1,5 @@
 // SPDX-License-Identifier: MPL-2.0
-//! Windows content process supervision. This is not a token sandbox.
+//! Windows content process supervision. AppContainer is experimental and opt-in.
 use std::ffi::OsStr;
 use std::io;
 use std::mem::size_of_val;
@@ -52,6 +52,7 @@ pub struct ContentProcess {
     job: OwnedHandle,
     process: OwnedHandle,
     pid: u32,
+    _cleanup: Option<crate::renderer_container::Cleanup>,
 }
 
 impl ContentProcess {
@@ -64,6 +65,13 @@ impl ContentProcess {
             ));
         }
         let job = single_process_job()?;
+        let image = crate::renderer_container::Image::requested(executable)
+            .map_err(|e| io::Error::new(e.kind(), format!("prepare renderer: {e}")))?;
+        let executable = image
+            .as_ref()
+            .map_or(executable, |i| i.executable.as_path());
+        let cwd = image.as_ref().map(|i| wide(i.directory.path().as_os_str()));
+        let capabilities = image.as_ref().map(|i| i.capabilities());
         let app = wide(executable.as_os_str());
         let mut command = Vec::new();
         command.push(b'"' as u16);
@@ -72,14 +80,31 @@ impl ContentProcess {
         command.extend(wide(OsStr::new(token)));
         // Opt-in process-level hardening. No fallback if the requested
         // mitigation policy cannot be installed and queried by the host.
-        let hardening = crate::mitigations::requested()?;
-        let mut attributes = hardening.then(crate::mitigations::Attributes::new).transpose()?;
+        let hardening = crate::mitigations::requested()? || image.is_some();
+        let mut attributes = hardening
+            .then(|| crate::mitigations::Attributes::new(image.is_some()))
+            .transpose()?;
         let mut startup = STARTUPINFOEXW::default();
         let mut flags = CREATE_SUSPENDED | CREATE_NO_WINDOW;
         if let Some(attributes) = attributes.as_mut() {
             startup.StartupInfo.cb = size_of_val(&startup) as u32;
             startup.lpAttributeList = attributes.ptr();
             flags |= EXTENDED_STARTUPINFO_PRESENT;
+            if let Some(caps) = capabilities.as_ref() {
+                // SAFETY: the capability structure and SID outlive the attribute list.
+                ok(unsafe {
+                    UpdateProcThreadAttribute(
+                        attributes.ptr(),
+                        0,
+                        PROC_THREAD_ATTRIBUTE_SECURITY_CAPABILITIES as usize,
+                        std::ptr::from_ref(caps).cast(),
+                        size_of_val(caps),
+                        std::ptr::null_mut(),
+                        std::ptr::null_mut(),
+                    )
+                })?;
+                flags |= CREATE_UNICODE_ENVIRONMENT;
+            }
         } else {
             startup.StartupInfo.cb = std::mem::size_of::<STARTUPINFOW>() as u32;
         }
@@ -95,12 +120,15 @@ impl ContentProcess {
                 null(),
                 0,
                 flags,
-                null(),
-                null(),
+                image
+                    .as_ref()
+                    .map_or(null(), |i| i.environment.as_ptr().cast()),
+                cwd.as_ref().map_or(null(), |s| s.as_ptr()),
                 &startup.StartupInfo,
                 &mut info,
             )
-        })?;
+        })
+        .map_err(|e| io::Error::new(e.kind(), format!("CreateProcessW: {e}")))?;
         // SAFETY: Successful CreateProcessW transfers these two unique handles.
         let process = unsafe { OwnedHandle::from_raw_handle(info.hProcess) };
         let thread = unsafe { OwnedHandle::from_raw_handle(info.hThread) };
@@ -124,6 +152,10 @@ impl ContentProcess {
                     crate::mitigations::verify(process.as_raw_handle())?;
                     eprintln!("URN renderer process mitigation policy verified before resume");
                 }
+                if let Some(image) = &image {
+                    image.verify(process.as_raw_handle())?;
+                    eprintln!("URN_RENDERER_APPCONTAINER_TOKEN=PASS");
+                }
                 if ResumeThread(thread.as_raw_handle()) != 1 {
                     return Err(io::Error::other("failed to resume content process"));
                 }
@@ -138,10 +170,14 @@ impl ContentProcess {
             }
             return Err(error);
         }
+        let cleanup = image
+            .map(|image| image.reap_after_exit(&process))
+            .transpose()?;
         Ok(Self {
             job,
             process,
             pid: info.dwProcessId,
+            _cleanup: cleanup,
         })
     }
 
@@ -153,13 +189,38 @@ impl ContentProcess {
         let current = unsafe { GetCurrentProcess() };
         // SYNCHRONIZE (0x00100000) permits liveness checks; PROCESS_DUP_HANDLE
         // is held only by the trusted broker, never transferred to a child.
-        ok(unsafe { DuplicateHandle(current, self.process.as_raw_handle(), current,
-            &mut result, PROCESS_DUP_HANDLE | 0x0010_0000, 0, 0) })?;
+        ok(unsafe {
+            DuplicateHandle(
+                current,
+                self.process.as_raw_handle(),
+                current,
+                &mut result,
+                PROCESS_DUP_HANDLE | 0x0010_0000,
+                0,
+                0,
+            )
+        })?;
         Ok(unsafe { OwnedHandle::from_raw_handle(result) })
     }
 
     pub fn id(&self) -> u32 {
         self.pid
+    }
+
+    /// Return the exit status only after Windows signals process termination.
+    pub fn exit_code(&self) -> io::Result<Option<u32>> {
+        let mut code = 0;
+        // SAFETY: the process is still owned and code is a writable DWORD.
+        unsafe {
+            match WaitForSingleObject(self.process.as_raw_handle(), 0) {
+                WAIT_OBJECT_0 => {
+                    ok(GetExitCodeProcess(self.process.as_raw_handle(), &mut code))?;
+                    Ok(Some(code))
+                }
+                WAIT_TIMEOUT => Ok(None),
+                _ => Err(io::Error::last_os_error()),
+            }
+        }
     }
 
     /// Wait for normal exit, then terminate the entire job if needed.

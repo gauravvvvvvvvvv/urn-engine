@@ -52,13 +52,18 @@ mod windows {
         let file_error = std::fs::read(file).expect_err("FAIL: renderer read host-only synthetic file");
         assert_eq!(file_error.kind(), std::io::ErrorKind::PermissionDenied,
                    "Expected OS filesystem denial, got {file_error}");
-        let network_error = TcpStream::connect_timeout(&address, Duration::from_secs(2))
-            .expect_err("FAIL: renderer opened a direct loopback connection");
-        assert_eq!(network_error.raw_os_error(), Some(10013),
-                   "Expected WSAEACCES, got {network_error}");
+        // The child has no inherited stderr. Distinct failure exits are observed
+        // by the launcher even when the bootstrap watchdog aborts the host.
+        match TcpStream::connect_timeout(&address, Duration::from_secs(2)) {
+            Ok(_) => std::process::exit(40),
+            Err(error) if error.raw_os_error() == Some(10013) => {}
+            Err(error) if error.kind() == std::io::ErrorKind::TimedOut => std::process::exit(43),
+            Err(_) => std::process::exit(44),
+        }
         assert!(Command::new(std::env::current_exe().unwrap())
             .arg("--gate-child-positive").status().is_err(),
             "FAIL: renderer created a descendant process");
+        println!("URN_RENDERER_OS_DENIALS=PASS");
         // A passing child proceeds to the real Servo bootstrap. The host also
         // requires successful page execution and pixels, preventing a fake
         // pass caused by prohibiting all renderer startup.
@@ -74,6 +79,7 @@ mod windows {
         let address = listener.local_addr().unwrap();
         let mut child = Command::new(std::env::current_exe().unwrap())
             .arg("--gate-host")
+            .env("URN_RENDERER_APPCONTAINER", "1")
             .env(FILE, &file)
             .env(SOCKET, address.to_string())
             .spawn().unwrap();

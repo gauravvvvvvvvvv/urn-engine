@@ -10,3 +10,9 @@ pub mod handle_broker;
 
 #[cfg(windows)]
 mod mitigations;
+
+#[cfg(windows)]
+mod image_acl;
+
+#[cfg(windows)]
+mod renderer_container;

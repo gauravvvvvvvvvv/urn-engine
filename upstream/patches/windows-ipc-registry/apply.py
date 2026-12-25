@@ -29,14 +29,53 @@ def read(path):
 def write(path, data):
     path.write_text(data, encoding="utf-8", newline="\n")
 
+def local_channel(source):
+    return once(source, """    let pipe_name = make_pipe_name(&pipe_id);
+
+    let receiver = OsIpcReceiver::new_named(&pipe_name)?;""", r"""    // Both ends are created locally. Keep the host bootstrap name separate.
+    let pipe_name = if std::env::var_os("URN_IPC_LOCAL_CHANNELS").as_deref() == Some(std::ffi::OsStr::new("1")) {
+        CString::new(format!(r"\\.\pipe\LOCAL\rust-ipc-{pipe_id}")).unwrap()
+    } else {
+        make_pipe_name(&pipe_id)
+    };
+
+    let receiver = OsIpcReceiver::new_named(&pipe_name)?;""")
+
+def upgrade_local_channel(root, apply):
+    path = root / VENDOR / "src/platform/windows/mod.rs"
+    original = path.read_bytes()
+    source = read(path)
+    digest = hashlib.sha256(source.encode()).hexdigest()
+    target = "6b341b8b861507c4a4b212bfcc72d2262f699e6953ef9e2d0fe41a86abca7632"
+    if digest == target:
+        print("AppContainer local channel patch verified")
+        return
+    require(digest == "cd2ffd7fdce34277912d426f93eb29d7b523e33b56274c0447c15586916f5dec",
+            "Unrecognized IPC registry source; refusing to modify it")
+    updated = local_channel(source)
+    require(hashlib.sha256(updated.encode()).hexdigest() == target, "Unexpected patch result")
+    if not apply:
+        print("Local channel update required. Repeat with --apply")
+        return
+    backup = Path(tempfile.mkdtemp(prefix="urn-local-channel-")) / "mod.rs"
+    backup.write_bytes(original)
+    print(f"Original stored at {backup}")
+    require(path.read_bytes() == original, "IPC registry changed during preflight")
+    write(path, updated)
+    print("Installed AppContainer local channel patch")
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--repo", type=Path, required=True)
     parser.add_argument("--apply", action="store_true")
+    parser.add_argument("--upgrade-local-channel", action="store_true",
+                        help="Update an existing reviewed Windows IPC registry installation")
     args = parser.parse_args()
     root = args.repo.resolve()
     require(tomllib.loads(read(root / "upstream/servo.lock"))["revision"] ==
         "4e136d8ef31b7c4748fbfac606ca463f3efd7537", "Unexpected Servo revision")
+    if args.upgrade_local_channel:
+        return upgrade_local_channel(root, args.apply)
     root_manifest = tomllib.loads(read(root / "Cargo.toml"))
     require(root_manifest["patch"]["crates-io"]["ipc-channel"]["path"] == VENDOR,
             "Apply the verified Windows IPC bootstrap patch first")
@@ -65,6 +104,7 @@ def main():
     require("accept_from_pid" in read(win) and "accept_from_pid(child.id())" in read(launcher),
             "Verified bootstrap patch must be installed")
     s = read(win)
+    s = local_channel(s)
     s = once(s, "ERROR_ACCESS_DENIED, ERROR_BROKEN_PIPE, ERROR_IO_INCOMPLETE,",
         "ERROR_ACCESS_DENIED, ERROR_INVALID_DATA, ERROR_BROKEN_PIPE, ERROR_IO_INCOMPLETE,")
     s = once(s, "CreateEventA, GetCurrentProcess, OpenProcess, ResetEvent, INFINITE,",

@@ -34,16 +34,17 @@ pub(crate) struct Attributes {
 }
 
 impl Attributes {
-    pub(crate) fn new() -> io::Result<Self> {
+    pub(crate) fn new(container: bool) -> io::Result<Self> {
+        let count = if container { 2 } else { 1 };
         let mut size = 0usize;
         // SAFETY: First call requests the required allocation size.
-        unsafe { InitializeProcThreadAttributeList(null_mut(), 1, 0, &mut size) };
+        unsafe { InitializeProcThreadAttributeList(null_mut(), count, 0, &mut size) };
         if size == 0 {
             return Err(io::Error::last_os_error());
         }
         let mut storage = vec![0; size.div_ceil(size_of::<usize>())];
         // SAFETY: Aligned allocation has at least the returned byte capacity.
-        ok(unsafe { InitializeProcThreadAttributeList(storage.as_mut_ptr().cast(), 1, 0, &mut size) })?;
+        ok(unsafe { InitializeProcThreadAttributeList(storage.as_mut_ptr().cast(), count, 0, &mut size) })?;
         let mut result = Self { storage };
         // SAFETY: The initialized list and static policy outlive CreateProcessW.
         // Drop releases the attribute list if UpdateProcThreadAttribute fails.

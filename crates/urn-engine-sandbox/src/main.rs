@@ -21,3 +21,6 @@ fn main() -> std::process::ExitCode {
     eprintln!("Urn AppContainer probe requires Windows.");
     std::process::ExitCode::FAILURE
 }
+
+#[cfg(windows)]
+mod image_acl;

@@ -10,15 +10,15 @@ use std::path::Path;
 use std::ptr::{null, null_mut};
 
 use windows_sys::Win32::Foundation::{
-    ERROR_ACCESS_DENIED, GENERIC_EXECUTE, GENERIC_READ, HANDLE, HANDLE_FLAG_INHERIT, LocalFree,
+    ERROR_ACCESS_DENIED, HANDLE, HANDLE_FLAG_INHERIT,
     SetHandleInformation, WAIT_OBJECT_0, WAIT_TIMEOUT,
 };
-use windows_sys::Win32::Security::Authorization::*;
+use crate::image_acl::grant_read_execute;
 use windows_sys::Win32::Security::Isolation::{
     CreateAppContainerProfile, DeleteAppContainerProfile,
 };
 use windows_sys::Win32::Security::{
-    DACL_SECURITY_INFORMATION, FreeSid, GetTokenInformation, PSID, SECURITY_ATTRIBUTES,
+    FreeSid, GetTokenInformation, PSID, SECURITY_ATTRIBUTES,
     SECURITY_CAPABILITIES, TOKEN_QUERY, TokenIsAppContainer,
 };
 use windows_sys::Win32::System::JobObjects::*;
@@ -118,14 +118,6 @@ fn ok(value: i32) -> io::Result<()> {
     }
 }
 
-fn winerror(value: u32) -> io::Result<()> {
-    if value == 0 {
-        Ok(())
-    } else {
-        Err(io::Error::from_raw_os_error(value as i32))
-    }
-}
-
 fn hresult(value: i32) -> io::Result<()> {
     if value >= 0 {
         Ok(())
@@ -179,53 +171,6 @@ impl Drop for Profile {
                 DeleteAppContainerProfile(self.name.as_ptr());
             }
         }
-    }
-}
-
-struct Allocation(*mut std::ffi::c_void);
-
-impl Drop for Allocation {
-    fn drop(&mut self) {
-        // SAFETY: The buffer was allocated by an ACL API using LocalAlloc.
-        unsafe { LocalFree(self.0) };
-    }
-}
-
-fn grant_read_execute(path: &Path, sid: PSID) -> io::Result<()> {
-    let path = wide(path.as_os_str());
-    let mut original = null_mut();
-    let mut descriptor = Allocation(null_mut());
-    let mut acl = null_mut();
-    let mut grant = EXPLICIT_ACCESS_W {
-        grfAccessPermissions: GENERIC_READ | GENERIC_EXECUTE,
-        grfAccessMode: GRANT_ACCESS,
-        ..Default::default()
-    };
-    // SAFETY: Access is granted only for the copied executable and its disposable
-    // directory. No ACE is inherited by the synthetic sensitive file.
-    unsafe {
-        winerror(GetNamedSecurityInfoW(
-            path.as_ptr(),
-            SE_FILE_OBJECT,
-            DACL_SECURITY_INFORMATION,
-            null_mut(),
-            null_mut(),
-            &mut original,
-            null_mut(),
-            &mut descriptor.0,
-        ))?;
-        BuildTrusteeWithSidW(&mut grant.Trustee, sid);
-        winerror(SetEntriesInAclW(1, &grant, original, &mut acl))?;
-        let _allocation = Allocation(acl.cast());
-        winerror(SetNamedSecurityInfoW(
-            path.as_ptr(),
-            SE_FILE_OBJECT,
-            DACL_SECURITY_INFORMATION,
-            null_mut(),
-            null_mut(),
-            acl,
-            null(),
-        ))
     }
 }
 
